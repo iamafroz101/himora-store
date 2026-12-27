@@ -1,5 +1,5 @@
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import "./App.css";
 
 const PRODUCTS = [
@@ -117,6 +117,22 @@ function App() {
   const [customer,setCustomer] = useState({
     name:"",phone:"",email:"",city:"Kathmandu",address:"",payment:"Cash on Delivery"
   });
+  const [user, setUser] = useState(null);
+  const [authView, setAuthView] = useState("store");
+  const [loginForm, setLoginForm] = useState({ email: "", password: "", name: "" });
+  const [loginError, setLoginError] = useState("");
+  const [authMode, setAuthMode] = useState("login");
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("himora_user");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        setUser(parsed);
+        setCustomer((c) => ({ ...c, name: parsed.name || c.name, email: parsed.email || c.email }));
+      }
+    } catch {}
+  }, []);
 
   const filtered = useMemo(() => {
     let list = PRODUCTS.filter(p =>
@@ -178,6 +194,66 @@ function App() {
     setShowCheckout(false);
   }
 
+  function handleAuthSubmit(e) {
+    e.preventDefault();
+    setLoginError("");
+    const email = loginForm.email.trim().toLowerCase();
+    const password = loginForm.password.trim();
+    const name = loginForm.name.trim();
+    if (!email || !password || (authMode === "register" && !name)) {
+      setLoginError("Please fill in all required fields.");
+      return;
+    }
+    if (password.length < 6) {
+      setLoginError("Password must be at least 6 characters.");
+      return;
+    }
+    const accounts = JSON.parse(localStorage.getItem("himora_accounts") || "[]");
+    if (authMode === "register") {
+      if (accounts.find((a) => a.email === email)) {
+        setLoginError("An account with this email already exists.");
+        return;
+      }
+      const account = { name, email, password };
+      localStorage.setItem("himora_accounts", JSON.stringify([...accounts, account]));
+      const session = { name, email };
+      localStorage.setItem("himora_user", JSON.stringify(session));
+      setUser(session);
+      setCustomer((c) => ({ ...c, name, email }));
+      setLoginForm({ email: "", password: "", name: "" });
+      setAuthView("store");
+      notify(`Welcome to HIMORA, ${name.split(" ")[0]}.`);
+    } else {
+      const account = accounts.find((a) => a.email === email && a.password === password);
+      if (!account) {
+        setLoginError("Invalid email or password.");
+        return;
+      }
+      const session = { name: account.name, email: account.email };
+      localStorage.setItem("himora_user", JSON.stringify(session));
+      setUser(session);
+      setCustomer((c) => ({ ...c, name: account.name, email: account.email }));
+      setLoginForm({ email: "", password: "", name: "" });
+      setAuthView("store");
+      notify(`Welcome back, ${account.name.split(" ")[0]}.`);
+    }
+  }
+
+  function logout() {
+    localStorage.removeItem("himora_user");
+    setUser(null);
+    notify("You have been signed out.");
+  }
+
+  function openAuth(mode = "login") {
+    setAuthMode(mode);
+    setLoginError("");
+    setLoginForm({ email: "", password: "", name: "" });
+    setAuthView("login");
+    setMobileMenu(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   return (
     <div className="himora">
       <div className="announcement">WELCOME TO HIMORA — FREE SHIPPING OFFERS ON SELECTED ORDERS</div>
@@ -185,20 +261,106 @@ function App() {
       <header className="navbar">
         <a href="#home" className="logo">𝕳𝕴𝕸𝕺𝕽𝕬<span>.</span></a>
         <nav className={mobileMenu?"navlinks open":"navlinks"}>
-          <a href="#home" onClick={()=>setMobileMenu(false)}>HOME</a>
-          <a href="#shop" onClick={()=>setMobileMenu(false)}>SHOP</a>
-          <a href="#categories" onClick={()=>setMobileMenu(false)}>COLLECTIONS</a>
-          <a href="#story" onClick={()=>setMobileMenu(false)}>OUR STORY</a>
-          <a href="#contact" onClick={()=>setMobileMenu(false)}>CONTACT</a>
+          <a href="#home" onClick={()=>{setMobileMenu(false); setAuthView("store");}}>HOME</a>
+          <a href="#shop" onClick={()=>{setMobileMenu(false); setAuthView("store");}}>SHOP</a>
+          <a href="#categories" onClick={()=>{setMobileMenu(false); setAuthView("store");}}>COLLECTIONS</a>
+          <a href="#story" onClick={()=>{setMobileMenu(false); setAuthView("store");}}>OUR STORY</a>
+          <a href="#contact" onClick={()=>{setMobileMenu(false); setAuthView("store");}}>CONTACT</a>
+          {!user && <a href="#login" onClick={(e)=>{e.preventDefault(); openAuth("login");}}>LOGIN</a>}
         </nav>
         <div className="nav-actions">
-          <button onClick={()=>document.getElementById("search-box")?.focus()}>⌕</button>
-          <button onClick={()=>setCategory("All")}>♡ {wishlist.length}</button>
+          <button onClick={()=>{setAuthView("store"); setTimeout(()=>document.getElementById("search-box")?.focus(), 80);}}>⌕</button>
+          <button onClick={()=>{setAuthView("store"); setCategory("All");}}>♡ {wishlist.length}</button>
+          {user ? (
+            <button className="account-button" onClick={logout} title={`Signed in as ${user.email}`}>{user.name.split(" ")[0].toUpperCase()} · LOGOUT</button>
+          ) : (
+            <button className="account-button" onClick={() => openAuth("login")}>LOGIN</button>
+          )}
           <button className="bag-button" onClick={()=>setShowCart(true)}>BAG ({cartCount})</button>
           <button className="menu-button" onClick={()=>setMobileMenu(!mobileMenu)}>☰</button>
         </div>
       </header>
 
+      {authView === "login" ? (
+        <main className="login-page" id="login">
+          <div className="login-shell">
+            <div className="login-visual">
+              <div className="eyebrow">HIMORA / MEMBER ACCESS</div>
+              <h1>{authMode === "login" ? <>WELCOME<br/><span>BACK.</span></> : <>JOIN<br/><span>HIMORA.</span></>}</h1>
+              <p>{authMode === "login"
+                ? "Sign in to access your HIMORA account, track your orders, and shop the latest drops with ease."
+                : "Create your HIMORA account to save your details, build your wishlist, and own your story."}</p>
+              <div className="login-perks">
+                <div><span>01</span><p>Save your delivery details for faster checkout</p></div>
+                <div><span>02</span><p>Keep your wishlist and bag across visits</p></div>
+                <div><span>03</span><p>Get early access to new HIMORA drops</p></div>
+              </div>
+            </div>
+
+            <div className="login-card">
+              <div className="login-card-top">
+                <p className="login-kicker">{authMode === "login" ? "SIGN IN TO YOUR ACCOUNT" : "CREATE A NEW ACCOUNT"}</p>
+                <h2>{authMode === "login" ? "Login" : "Create account"}</h2>
+                <p className="login-sub">{authMode === "login" ? "Enter your details to continue." : "It only takes a moment."}</p>
+              </div>
+
+              <form className="login-form" onSubmit={handleAuthSubmit}>
+                {authMode === "register" && (
+                  <label>FULL NAME
+                    <input
+                      type="text"
+                      value={loginForm.name}
+                      onChange={(e) => setLoginForm({ ...loginForm, name: e.target.value })}
+                      placeholder="Your full name"
+                      autoComplete="name"
+                      required
+                    />
+                  </label>
+                )}
+                <label>EMAIL ADDRESS
+                  <input
+                    type="email"
+                    value={loginForm.email}
+                    onChange={(e) => setLoginForm({ ...loginForm, email: e.target.value })}
+                    placeholder="you@example.com"
+                    autoComplete="email"
+                    required
+                  />
+                </label>
+                <label>PASSWORD
+                  <input
+                    type="password"
+                    value={loginForm.password}
+                    onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })}
+                    placeholder="Enter your password"
+                    autoComplete={authMode === "login" ? "current-password" : "new-password"}
+                    required
+                  />
+                </label>
+
+                {loginError && <p className="login-error" role="alert">{loginError}</p>}
+
+                <button type="submit" className="login-submit">
+                  {authMode === "login" ? "SIGN IN →" : "CREATE ACCOUNT →"}
+                </button>
+              </form>
+
+              <div className="login-divider"><span>OR</span></div>
+
+              <p className="login-switch">
+                {authMode === "login" ? "Don't have an account?" : "Already have an account?"}
+                <button type="button" onClick={() => { setAuthMode(authMode === "login" ? "register" : "login"); setLoginError(""); }}>
+                  {authMode === "login" ? "Create one" : "Sign in"}
+                </button>
+              </p>
+
+              <button type="button" className="login-back" onClick={() => setAuthView("store")}>← BACK TO STORE</button>
+              <p className="login-demo-note">Demo account system: details are stored locally on this device.</p>
+            </div>
+          </div>
+        </main>
+      ) : (
+      <>
       <section className="hero" id="home">
         <div className="hero-copy">
           <div className="eyebrow">HIMORA / CAPSULE 01 / EST. 2026</div>
@@ -312,6 +474,7 @@ function App() {
         </div>
         <div className="copyright">© 2026 HIMORA. ALL RIGHTS RESERVED.<span>DESIGNED IN NEPAL.</span></div>
       </footer>
+      </>)}
 
       {selected&&<div className="overlay" onClick={()=>setSelected(null)}>
         <div className="product-modal" onClick={e=>e.stopPropagation()}>
