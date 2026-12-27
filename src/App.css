@@ -182,18 +182,6 @@ a {
   justify-content: center;
 }
 
-.garment-art {
-  width: 100%;
-  height: 280px;
-  display: block;
-}
-
-.hero-product .garment-art {
-  width: min(100%, 430px);
-  height: 430px;
-  filter: drop-shadow(0 20px 20px #0008);
-}
-
 .hero-product span {
   font-size: 9px;
   letter-spacing: 3px;
@@ -278,29 +266,44 @@ a {
 }
 
 .category-card {
-  border: 1px solid var(--border);
-  background: white;
-  padding: 8px;
-  transition: .3s;
+  border: 0;
+  background: #f0ede6;
+  padding: 0;
+  height: 340px;
+  position: relative;
+  transition: .35s;
   overflow: hidden;
 }
-
-.category-card:hover {
-  border-color: var(--gold);
-  transform: translateY(-5px);
-}
-
-.category-card .garment-art {
-  height: 190px;
-}
-
-.category-card span {
+.category-card:hover { transform: translateY(-5px); }
+.category-photo-wrap { position: absolute; inset: 0; }
+.category-photo {
+  width: 100%; height: 100%; object-fit: cover;
+  filter: grayscale(100%) contrast(1.06);
+  transition: transform .6s ease, filter .6s ease;
   display: block;
-  text-align: center;
-  padding: 12px 5px;
-  font-size: 10px;
+}
+.category-card:hover .category-photo { transform: scale(1.04); filter: grayscale(75%) contrast(1.05); }
+.category-photo-brand {
+  position: absolute; top: 16px; left: 16px;
+  background: rgba(23,22,21,0.72);
+  color: #f2ece0;
+  padding: 8px 12px;
+  font-family: 'Playfair Display', serif;
+  font-size: 11px;
   font-weight: 700;
+  letter-spacing: 3px;
+  backdrop-filter: blur(2px);
+}
+.category-label {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  padding: 44px 18px 16px;
+  background: linear-gradient(to top, rgba(23,22,21,0.78) 0%, rgba(23,22,21,0.0) 100%);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
   letter-spacing: 1.5px;
+  text-align: left;
 }
 
 /* SHOP */
@@ -373,22 +376,29 @@ a {
 
 .product-picture {
   position: relative;
-  background: #eeeae1;
-  height: 315px;
+  background: #e8e3da;
+  height: 360px;
   overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   cursor: pointer;
 }
-
-.product-picture .garment-art {
-  height: 290px;
-  transition: .4s;
+.product-photo {
+  width: 100%; height: 100%; object-fit: cover; object-position: center top;
+  filter: grayscale(100%) contrast(1.04);
+  transition: transform .55s ease, filter .55s ease;
+  display: block;
 }
-
-.product-card:hover .product-picture .garment-art {
-  transform: scale(1.06);
+.product-card:hover .product-photo { transform: scale(1.04); filter: grayscale(70%) contrast(1.04); }
+.product-photo-brand {
+  position: absolute;
+  left: 14px; bottom: 14px;
+  font-family: 'Playfair Display', serif;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 4px;
+  color: rgba(255,255,255,0.92);
+  text-shadow: 0 2px 10px rgba(0,0,0,0.45);
+  z-index: 2;
+  pointer-events: none;
 }
 
 .product-tag {
@@ -512,9 +522,26 @@ a {
   line-height: 2;
 }
 
-.campaign .garment-art {
-  height: 350px;
+.campaign-photo-frame {
+  position: relative;
+  height: 420px;
+  overflow: hidden;
+  background: #111;
 }
+.campaign-photo {
+  width: 100%; height: 100%; object-fit: cover; object-position: center 20%;
+  filter: grayscale(100%) contrast(1.08);
+  display: block;
+}
+.campaign-photo-brand {
+  position: absolute; left: 28px; bottom: 28px;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.campaign-brand-main {
+  font-family: 'Playfair Display', serif;
+  font-size: 40px; font-weight: 700; letter-spacing: 8px; color: #f2ece0; line-height: 1;
+}
+.campaign-brand-sub { font-size: 9px; font-weight: 700; letter-spacing: 3px; color: var(--gold); }
 
 /* BRAND STORY */
 
@@ -666,19 +693,28 @@ footer {
 }
 
 .modal-image {
-  background: #eeeae1;
-  min-height: 450px;
+  background: #e8e3da;
+  min-height: 520px;
   display: flex;
-  align-items: center;
-  justify-content: center;
   flex-direction: column;
   position: relative;
 }
-
-.modal-image .garment-art {
-  width: 95%;
-  height: 390px;
+.modal-photo-wrap { position: relative; flex: 1; min-height: 460px; overflow: hidden; }
+.modal-photo {
+  width: 100%; height: 100%; object-fit: cover; object-position: center top;
+  filter: grayscale(100%) contrast(1.04);
+  display: block; position: absolute; inset: 0;
 }
+.modal-photo-brand {
+  position: absolute; left: 24px; bottom: 24px;
+  display: flex; flex-direction: column; gap: 6px; z-index: 2;
+}
+.modal-brand-name {
+  font-family: 'Playfair Display', serif;
+  font-size: 34px; font-weight: 700; letter-spacing: 7px; color: #fff;
+  text-shadow: 0 4px 18px rgba(0,0,0,0.5); line-height: 1;
+}
+.modal-brand-tag { font-size: 9px; font-weight: 700; letter-spacing: 3px; color: var(--gold); }
 
 .view-controls {
   display: flex;
@@ -696,6 +732,9 @@ footer {
 .view-controls button.active {
   background: var(--black);
   color: white;
+}
+.view-note {
+  font-size: 9px; font-weight: 800; letter-spacing: 2px; color: #666; padding: 10px 4px;
 }
 
 .modal-info {
@@ -822,10 +861,9 @@ footer {
   border-bottom: 1px solid var(--border);
 }
 
-.cart-item .garment-art {
+.cart-thumb-wrap {
   width: 105px;
   height: 125px;
-  background: #eeeae1;
   flex-shrink: 0;
 }
 
@@ -1054,8 +1092,8 @@ footer {
     font-size: 60px;
   }
 
-  .hero-product .garment-art {
-    height: 260px;
+  .hero-photo-frame {
+    width: min(100%, 300px);
   }
 
   .hero-bottom {
@@ -1083,9 +1121,7 @@ footer {
     gap: 10px;
   }
 
-  .category-card .garment-art {
-    height: 150px;
-  }
+  .category-card { height: 220px; }
 
   .shop-section {
     padding: 55px 5%;
@@ -1118,9 +1154,7 @@ footer {
     height: 225px;
   }
 
-  .product-picture .garment-art {
-    height: 210px;
-  }
+
 
   .quick-view {
     transform: translateY(0);
@@ -1133,9 +1167,7 @@ footer {
     text-align: center;
   }
 
-  .campaign .garment-art {
-    height: 270px;
-  }
+  .campaign-photo-frame { height: 300px; }
 
   .brand-story h2,
   .newsletter h2 {
@@ -1161,9 +1193,7 @@ footer {
     min-height: 290px;
   }
 
-  .modal-image .garment-art {
-    height: 245px;
-  }
+  .modal-photo-wrap { min-height: 260px; }
 
   .modal-info {
     padding: 25px 20px;
@@ -1183,9 +1213,7 @@ footer {
     height: 190px;
   }
 
-  .product-picture .garment-art {
-    height: 180px;
-  }
+
 
   .product-info h3 {
     font-size: 10px;
