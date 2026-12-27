@@ -8,4 +8,12 @@ export default defineConfig({
     apply: 'serve',
   },
   plugins: [react()],
+  server: {
+    proxy: {
+      '/api': {
+        target: process.env.HIMORA_API_URL || 'http://localhost:3001',
+        changeOrigin: true,
+      },
+    },
+  },
 })

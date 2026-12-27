@@ -1,0 +1,262 @@
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  DB_PATH,
+  SESSION_DAYS,
+  apiError,
+  createOrder,
+  createSession,
+  db,
+  deleteSession,
+  getAccountState,
+  getUserBySession,
+  hashPassword,
+  initDb,
+  listOrders,
+  listProducts,
+  mergeAccountState,
+  replaceCart,
+  replaceWishlist,
+  subscribe,
+  verifyPassword
+} from './db.js';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const distDir = path.join(root, 'dist');
+const PORT = Number(process.env.PORT || 3001);
+const HOST = process.env.HOST || '0.0.0.0';
+
+initDb();
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2'
+};
+
+function sendJson(res, status, data, headers = {}) {
+  const body = JSON.stringify(data);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    ...headers
+  });
+  res.end(body);
+}
+
+function getCookies(req) {
+  const cookies = {};
+  for (const part of String(req.headers.cookie || '').split(';')) {
+    const idx = part.indexOf('=');
+    if (idx > -1) cookies[part.slice(0, idx).trim()] = decodeURIComponent(part.slice(idx + 1).trim());
+  }
+  return cookies;
+}
+
+function sessionCookie(token, req) {
+  const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+  return `himora_session=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${secure}`;
+}
+
+function clearCookie(req) {
+  const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+  return `himora_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > 1024 * 1024) {
+        reject(apiError(413, 'Request body too large.'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8').trim();
+      if (!raw) return resolve({});
+      try {
+        resolve(JSON.parse(raw));
+      } catch {
+        reject(apiError(400, 'Invalid JSON body.'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function serveStatic(req, res, pathname) {
+  if (!fs.existsSync(distDir)) {
+    sendJson(res, 404, { error: 'Frontend build not found. Run `npm run build` or use `npm run dev`.' });
+    return;
+  }
+  const requested = pathname === '/' ? '/index.html' : pathname;
+  let filePath = path.resolve(distDir, `.${requested}`);
+  if (!filePath.startsWith(distDir + path.sep) && filePath !== distDir) {
+    sendJson(res, 403, { error: 'Forbidden.' });
+    return;
+  }
+  if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+    // SPA fallback for client-side routes.
+    filePath = path.join(distDir, 'index.html');
+  }
+  const ext = path.extname(filePath).toLowerCase();
+  res.writeHead(200, {
+    'Content-Type': MIME[ext] || 'application/octet-stream',
+    'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=31536000, immutable'
+  });
+  fs.createReadStream(filePath).pipe(res);
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  const { pathname } = url;
+  const origin = req.headers.origin;
+  const corsHeaders = origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
+    ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Credentials': 'true', 'Vary': 'Origin' }
+    : {};
+
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, {
+      ...corsHeaders,
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type'
+    });
+    res.end();
+    return;
+  }
+
+  try {
+    if (!pathname.startsWith('/api/')) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') throw apiError(405, 'Method not allowed.');
+      return serveStatic(req, res, pathname);
+    }
+
+    const cookies = getCookies(req);
+    const token = cookies.himora_session;
+    const user = getUserBySession(token);
+    const body = ['POST', 'PUT', 'PATCH'].includes(req.method) ? await readBody(req) : {};
+
+    if (pathname === '/api/health' && req.method === 'GET') {
+      return sendJson(res, 200, {
+        ok: true,
+        database: path.basename(DB_PATH),
+        products: db.prepare('SELECT COUNT(*) AS n FROM products').get().n,
+        users: db.prepare('SELECT COUNT(*) AS n FROM users').get().n,
+        orders: db.prepare('SELECT COUNT(*) AS n FROM orders').get().n
+      }, corsHeaders);
+    }
+
+    if (pathname === '/api/products' && req.method === 'GET') {
+      return sendJson(res, 200, { products: listProducts() }, corsHeaders);
+    }
+
+    if (pathname === '/api/auth/me' && req.method === 'GET') {
+      return sendJson(res, 200, {
+        user,
+        ...(user ? getAccountState(user.id) : {})
+      }, corsHeaders);
+    }
+
+    if (pathname === '/api/auth/register' && req.method === 'POST') {
+      const name = String(body.name || '').trim();
+      const email = String(body.email || '').trim().toLowerCase();
+      const password = String(body.password || '');
+      if (!name || !email || !password) throw apiError(400, 'Name, email and password are required.');
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw apiError(400, 'Please enter a valid email address.');
+      if (password.length < 6) throw apiError(400, 'Password must be at least 6 characters.');
+      if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) {
+        throw apiError(409, 'An account with this email already exists.');
+      }
+      const result = db.prepare('INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)')
+        .run(name, email, hashPassword(password));
+      const session = createSession(Number(result.lastInsertRowid));
+      const state = mergeAccountState(Number(result.lastInsertRowid), body.guestState || {});
+      return sendJson(res, 201, {
+        user: { id: Number(result.lastInsertRowid), name, email },
+        ...state
+      }, { ...corsHeaders, 'Set-Cookie': sessionCookie(session.token, req) });
+    }
+
+    if (pathname === '/api/auth/login' && req.method === 'POST') {
+      const email = String(body.email || '').trim().toLowerCase();
+      const password = String(body.password || '');
+      const row = db.prepare('SELECT id, name, email, password_hash FROM users WHERE email = ?').get(email);
+      if (!row || !verifyPassword(password, row.password_hash)) {
+        throw apiError(401, 'Invalid email or password.');
+      }
+      if (token) deleteSession(token);
+      const session = createSession(row.id);
+      const state = mergeAccountState(row.id, body.guestState || {});
+      return sendJson(res, 200, {
+        user: { id: row.id, name: row.name, email: row.email },
+        ...state
+      }, { ...corsHeaders, 'Set-Cookie': sessionCookie(session.token, req) });
+    }
+
+    if (pathname === '/api/auth/logout' && req.method === 'POST') {
+      deleteSession(token);
+      return sendJson(res, 200, { ok: true }, { ...corsHeaders, 'Set-Cookie': clearCookie(req) });
+    }
+
+    if (pathname === '/api/cart' && req.method === 'PUT') {
+      if (!user) throw apiError(401, 'Sign in to save your bag.');
+      const cart = replaceCart(user.id, body.items);
+      return sendJson(res, 200, { cart }, corsHeaders);
+    }
+
+    if (pathname === '/api/wishlist' && req.method === 'PUT') {
+      if (!user) throw apiError(401, 'Sign in to save your wishlist.');
+      const wishlist = replaceWishlist(user.id, body.items);
+      return sendJson(res, 200, { wishlist }, corsHeaders);
+    }
+
+    if (pathname === '/api/orders' && req.method === 'GET') {
+      if (!user) throw apiError(401, 'Sign in to view your orders.');
+      return sendJson(res, 200, { orders: listOrders(user.id) }, corsHeaders);
+    }
+
+    if (pathname === '/api/orders' && req.method === 'POST') {
+      const order = createOrder({ user, customer: body.customer, items: body.items });
+      return sendJson(res, 201, { order }, corsHeaders);
+    }
+
+    if (pathname === '/api/newsletter' && req.method === 'POST') {
+      const status = subscribe(body.email);
+      return sendJson(res, status === 'subscribed' ? 201 : 200, { status }, corsHeaders);
+    }
+
+    throw apiError(404, 'API endpoint not found.');
+  } catch (err) {
+    const status = err.status || 500;
+    if (status >= 500) console.error(err);
+    sendJson(res, status, { error: status >= 500 ? 'Internal server error.' : err.message }, corsHeaders);
+  }
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`HIMORA database server listening on http://localhost:${PORT} (SQLite: ${DB_PATH})`);
+});
+
+function shutdown() {
+  server.close(() => {
+    db.close();
+    process.exit(0);
+  });
+}
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

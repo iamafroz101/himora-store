@@ -1,24 +1,24 @@
 
 import React, { useEffect, useMemo, useState } from "react";
+import { api } from "./api.js";
 import "./App.css";
-
-const PRODUCTS = [
-  {id:1,name:"Gothic Arch Oversized Tee",category:"T-Shirts",price:1990,oldPrice:2490,colors:["Washed Black","Vintage Bone"],stock:18,tag:"BESTSELLER",type:"tee",description:"Heavyweight oversized cotton tee with an ornate gothic cathedral, floral and mountain back illustration."},
-  {id:2,name:"Celestial Statue Tee",category:"T-Shirts",price:2190,oldPrice:2690,colors:["Charcoal","Vintage Bone"],stock:12,tag:"NEW DROP",type:"celestial",description:"Vintage-inspired celestial artwork with a statement oversized back graphic."},
-  {id:3,name:"Himalayan Relic Tee",category:"T-Shirts",price:1990,oldPrice:2490,colors:["Vintage Bone","Washed Black"],stock:20,tag:"LIMITED",type:"mountain",description:"Inspired by Himalayan landscapes, vintage illustrations and modern streetwear."},
-  {id:4,name:"Essential Oversized Shirt",category:"Shirts",price:2590,oldPrice:3190,colors:["Vintage Bone","Washed Black"],stock:15,tag:"POPULAR",type:"shirt",description:"Relaxed premium cotton shirt with subtle HIMORA embroidery."},
-  {id:5,name:"Heritage Signature Shirt",category:"Shirts",price:2790,oldPrice:3390,colors:["Washed Black","Burgundy"],stock:9,tag:"EXCLUSIVE",type:"shirt2",description:"Contemporary streetwear shirt with gothic signature detailing."},
-  {id:6,name:"Shadow Tailored Pants",category:"Pants",price:2990,oldPrice:3690,colors:["Washed Black","Charcoal"],stock:16,tag:"BESTSELLER",type:"pants",description:"Relaxed straight-leg trousers with branded details."},
-  {id:7,name:"Urban Utility Cargo",category:"Pants",price:3490,oldPrice:4190,colors:["Olive","Washed Black"],stock:10,tag:"NEW DROP",type:"cargo",description:"Premium cotton twill cargo with oversized utility pockets."},
-  {id:8,name:"Black Cathedral Hoodie",category:"Hoodies",price:3990,oldPrice:4690,colors:["Washed Black","Charcoal"],stock:14,tag:"BESTSELLER",type:"hoodie",description:"Heavyweight fleece hoodie with an elaborate gothic back print."},
-  {id:9,name:"Heritage Crest Hoodie",category:"Hoodies",price:3790,oldPrice:4490,colors:["Sand","Washed Black"],stock:11,tag:"NEW DROP",type:"hoodie2",description:"Premium oversized hoodie featuring the signature HIMORA shield crest."},
-  {id:10,name:"HIMORA Varsity Jacket",category:"Jackets",price:5990,oldPrice:6990,colors:["Washed Black","Burgundy"],stock:8,tag:"EXCLUSIVE",type:"varsity",description:"Premium varsity jacket with gothic embroidery and signature H emblem."},
-  {id:11,name:"Heritage Bomber Jacket",category:"Jackets",price:5490,oldPrice:6490,colors:["Washed Black","Olive"],stock:7,tag:"LIMITED",type:"bomber",description:"Modern relaxed bomber with a vintage HIMORA back graphic."}
-];
 
 const CATEGORIES = ["All","T-Shirts","Shirts","Pants","Hoodies","Jackets"];
 const SIZES = ["S","M","L","XL","XXL"];
 const money = n => "NPR " + n.toLocaleString("en-IN");
+
+function readGuest(key, fallback) {
+  try {
+    const value = localStorage.getItem(key);
+    return value ? JSON.parse(value) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function toDbItems(items) {
+  return items.map(({ productId, size, color, qty }) => ({ productId, size, color, qty }));
+}
 
 function Garment({type,back=false,color="Washed Black"}) {
   const fabric = {
@@ -103,14 +103,21 @@ function App() {
   const [category,setCategory] = useState("All");
   const [search,setSearch] = useState("");
   const [sort,setSort] = useState("featured");
+  const [products,setProducts] = useState([]);
+  const [loading,setLoading] = useState(true);
+  const [dbError,setDbError] = useState("");
   const [selected,setSelected] = useState(null);
   const [viewBack,setViewBack] = useState(false);
   const [size,setSize] = useState("L");
   const [color,setColor] = useState("");
-  const [cart,setCart] = useState([]);
-  const [wishlist,setWishlist] = useState([]);
+  const [cart,setCart] = useState(() => readGuest("himora_guest_cart", []));
+  const [wishlist,setWishlist] = useState(() => readGuest("himora_guest_wishlist", []));
+  const [orders,setOrders] = useState([]);
+  const [showOrders,setShowOrders] = useState(false);
   const [showCart,setShowCart] = useState(false);
   const [showCheckout,setShowCheckout] = useState(false);
+  const [checkoutError,setCheckoutError] = useState("");
+  const [placingOrder,setPlacingOrder] = useState(false);
   const [order,setOrder] = useState(null);
   const [mobileMenu,setMobileMenu] = useState(false);
   const [notice,setNotice] = useState("");
@@ -124,25 +131,44 @@ function App() {
   const [authMode, setAuthMode] = useState("login");
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem("himora_user");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        setUser(parsed);
-        setCustomer((c) => ({ ...c, name: parsed.name || c.name, email: parsed.email || c.email }));
+    let active = true;
+    (async () => {
+      try {
+        const [catalog, session] = await Promise.all([api.getProducts(), api.getMe()]);
+        if (!active) return;
+        setProducts(catalog.products);
+        setUser(session.user);
+        if (session.user) {
+          setCart(session.cart);
+          setWishlist(session.wishlist);
+          setOrders(session.orders);
+          setCustomer((c) => ({ ...c, name: session.user.name, email: session.user.email }));
+        }
+      } catch (err) {
+        if (active) setDbError(`${err.message} Start the server with "npm run dev" and refresh.`);
+      } finally {
+        if (active) setLoading(false);
       }
-    } catch {}
+    })();
+    return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    if (!user) {
+      localStorage.setItem("himora_guest_cart", JSON.stringify(cart));
+      localStorage.setItem("himora_guest_wishlist", JSON.stringify(wishlist));
+    }
+  }, [cart, wishlist, user]);
+
   const filtered = useMemo(() => {
-    let list = PRODUCTS.filter(p =>
+    let list = products.filter(p =>
       (category==="All" || p.category===category) &&
       p.name.toLowerCase().includes(search.toLowerCase())
     );
     if(sort==="low") list.sort((a,b)=>a.price-b.price);
     if(sort==="high") list.sort((a,b)=>b.price-a.price);
     return list;
-  },[category,search,sort]);
+  },[products,category,search,sort]);
 
   const total = cart.reduce((s,p)=>s+p.price*p.qty,0);
   const cartCount = cart.reduce((s,p)=>s+p.qty,0);
@@ -150,6 +176,22 @@ function App() {
   function notify(text) {
     setNotice(text);
     setTimeout(()=>setNotice(""),2500);
+  }
+
+  function updateCart(next) {
+    const resolved = typeof next === "function" ? next(cart) : next;
+    setCart(resolved);
+    if (user) {
+      api.putCart(toDbItems(resolved)).catch((err) => notify(`Bag not saved: ${err.message}`));
+    }
+  }
+
+  function updateWishlist(next) {
+    const resolved = typeof next === "function" ? next(wishlist) : next;
+    setWishlist(resolved);
+    if (user) {
+      api.putWishlist(resolved).catch((err) => notify(`Wishlist not saved: ${err.message}`));
+    }
   }
 
   function openProduct(p) {
@@ -161,7 +203,7 @@ function App() {
 
   function addToCart(product,chosenSize=size,chosenColor=color) {
     const key = `${product.id}-${chosenSize}-${chosenColor}`;
-    setCart(old => {
+    updateCart(old => {
       const found=old.find(p=>p.key===key);
       return found
         ? old.map(p=>p.key===key?{...p,qty:p.qty+1}:p)
@@ -172,33 +214,41 @@ function App() {
   }
 
   function changeQty(key,amount) {
-    setCart(old=>old.map(p=>p.key===key?{...p,qty:p.qty+amount}:p).filter(p=>p.qty>0));
+    updateCart(old=>old.map(p=>p.key===key?{...p,qty:p.qty+amount}:p).filter(p=>p.qty>0));
   }
 
   function toggleWish(id) {
-    setWishlist(old=>old.includes(id)?old.filter(x=>x!==id):[...old,id]);
-    notify(wishlist.includes(id)?"Removed from wishlist":"Added to wishlist");
+    const adding = !wishlist.includes(id);
+    updateWishlist(old=>old.includes(id)?old.filter(x=>x!==id):[...old,id]);
+    notify(adding ? "Added to wishlist" : "Removed from wishlist");
   }
 
-  function submitOrder(e) {
+  async function submitOrder(e) {
     e.preventDefault();
-    const newOrder={
-      id:"HIM-"+Date.now().toString().slice(-7),
-      customer,
-      items:cart.map(({name,price,qty,size,color})=>({name,price,qty,size,color})),
-      total,
-      date:new Date().toLocaleString()
-    };
-    setOrder(newOrder);
-    setCart([]);
-    setShowCheckout(false);
+    setCheckoutError("");
+    setPlacingOrder(true);
+    try {
+      const { order: newOrder } = await api.createOrder({
+        customer,
+        items: toDbItems(cart)
+      });
+      setOrder(newOrder);
+      updateCart([]);
+      setShowCheckout(false);
+      if (user) setOrders(prev => [newOrder, ...prev]);
+      api.getProducts().then((data) => setProducts(data.products)).catch(() => {});
+    } catch (err) {
+      setCheckoutError(err.message);
+    } finally {
+      setPlacingOrder(false);
+    }
   }
 
-  function handleAuthSubmit(e) {
+  async function handleAuthSubmit(e) {
     e.preventDefault();
     setLoginError("");
     const email = loginForm.email.trim().toLowerCase();
-    const password = loginForm.password.trim();
+    const password = loginForm.password;
     const name = loginForm.name.trim();
     if (!email || !password || (authMode === "register" && !name)) {
       setLoginError("Please fill in all required fields.");
@@ -208,41 +258,47 @@ function App() {
       setLoginError("Password must be at least 6 characters.");
       return;
     }
-    const accounts = JSON.parse(localStorage.getItem("himora_accounts") || "[]");
-    if (authMode === "register") {
-      if (accounts.find((a) => a.email === email)) {
-        setLoginError("An account with this email already exists.");
-        return;
-      }
-      const account = { name, email, password };
-      localStorage.setItem("himora_accounts", JSON.stringify([...accounts, account]));
-      const session = { name, email };
-      localStorage.setItem("himora_user", JSON.stringify(session));
-      setUser(session);
-      setCustomer((c) => ({ ...c, name, email }));
+    const guestState = { cart: toDbItems(cart), wishlist };
+    try {
+      const data = authMode === "register"
+        ? await api.register({ name, email, password, guestState })
+        : await api.login({ email, password, guestState });
+      setUser(data.user);
+      setCart(data.cart);
+      setWishlist(data.wishlist);
+      setOrders(data.orders);
+      setCustomer((c) => ({ ...c, name: data.user.name, email: data.user.email }));
       setLoginForm({ email: "", password: "", name: "" });
       setAuthView("store");
-      notify(`Welcome to HIMORA, ${name.split(" ")[0]}.`);
-    } else {
-      const account = accounts.find((a) => a.email === email && a.password === password);
-      if (!account) {
-        setLoginError("Invalid email or password.");
-        return;
-      }
-      const session = { name: account.name, email: account.email };
-      localStorage.setItem("himora_user", JSON.stringify(session));
-      setUser(session);
-      setCustomer((c) => ({ ...c, name: account.name, email: account.email }));
-      setLoginForm({ email: "", password: "", name: "" });
-      setAuthView("store");
-      notify(`Welcome back, ${account.name.split(" ")[0]}.`);
+      notify(authMode === "register"
+        ? `Welcome to HIMORA, ${data.user.name.split(" ")[0]}.`
+        : `Welcome back, ${data.user.name.split(" ")[0]}.`);
+    } catch (err) {
+      setLoginError(err.message);
     }
   }
 
-  function logout() {
-    localStorage.removeItem("himora_user");
+  async function logout() {
+    try { await api.logout(); } catch {}
     setUser(null);
+    setCart(readGuest("himora_guest_cart", []));
+    setWishlist(readGuest("himora_guest_wishlist", []));
+    setOrders([]);
     notify("You have been signed out.");
+  }
+
+  async function handleNewsletter(e) {
+    e.preventDefault();
+    const input = e.target.elements.email;
+    try {
+      const data = await api.subscribe(input.value);
+      notify(data.status === "subscribed"
+        ? "Thank you for joining HIMORA!"
+        : "You're already on the HIMORA list.");
+      e.target.reset();
+    } catch (err) {
+      notify(err.message);
+    }
   }
 
   function openAuth(mode = "login") {
@@ -257,6 +313,7 @@ function App() {
   return (
     <div className="himora">
       <div className="announcement">WELCOME TO HIMORA — FREE SHIPPING OFFERS ON SELECTED ORDERS</div>
+      {dbError && <div className="db-banner" role="alert">{dbError} <button onClick={() => window.location.reload()}>RETRY</button></div>}
 
       <header className="navbar">
         <a href="#home" className="logo">𝕳𝕴𝕸𝕺𝕽𝕬<span>.</span></a>
@@ -271,6 +328,7 @@ function App() {
         <div className="nav-actions">
           <button onClick={()=>{setAuthView("store"); setTimeout(()=>document.getElementById("search-box")?.focus(), 80);}}>⌕</button>
           <button onClick={()=>{setAuthView("store"); setCategory("All");}}>♡ {wishlist.length}</button>
+          {user && <button className="account-button" onClick={() => { setAuthView("store"); setShowOrders(true); }}>ORDERS</button>}
           {user ? (
             <button className="account-button" onClick={logout} title={`Signed in as ${user.email}`}>{user.name.split(" ")[0].toUpperCase()} · LOGOUT</button>
           ) : (
@@ -355,7 +413,7 @@ function App() {
               </p>
 
               <button type="button" className="login-back" onClick={() => setAuthView("store")}>← BACK TO STORE</button>
-              <p className="login-demo-note">Demo account system: details are stored locally on this device.</p>
+              <p className="login-demo-note">Your account, bag and orders are stored securely in the HIMORA database.</p>
             </div>
           </div>
         </main>
@@ -435,7 +493,8 @@ function App() {
             </div>
           </article>)}
         </div>
-        {filtered.length===0&&<p className="empty-state">No products found. Try another search.</p>}
+        {loading && <p className="empty-state">Loading HIMORA catalogue from the database…</p>}
+        {!loading && filtered.length===0&&<p className="empty-state">No products found. Try another search.</p>}
       </section>
 
       <section className="campaign">
@@ -459,8 +518,8 @@ function App() {
         <div className="eyebrow">JOIN THE HIMORA COMMUNITY</div>
         <h2>BE FIRST. BE DIFFERENT.</h2>
         <p>Get updates about new collections and exclusive drops.</p>
-        <form onSubmit={e=>{e.preventDefault();notify("Thank you for joining HIMORA!");e.target.reset()}}>
-          <input type="email" placeholder="Your email address" required/>
+        <form onSubmit={handleNewsletter}>
+          <input name="email" type="email" placeholder="Your email address" required/>
           <button>SUBSCRIBE →</button>
         </form>
       </section>
@@ -536,9 +595,23 @@ function App() {
             <label>DELIVERY ADDRESS<textarea required rows="3" value={customer.address} onChange={e=>setCustomer({...customer,address:e.target.value})} placeholder="Street, area and landmark"/></label>
             <label>PAYMENT METHOD<select value={customer.payment} onChange={e=>setCustomer({...customer,payment:e.target.value})}><option>Cash on Delivery</option><option>eSewa (not yet connected)</option><option>Khalti (not yet connected)</option></select></label>
             <div className="subtotal"><span>ORDER TOTAL</span><strong>{money(total)}</strong></div>
-            <button className="checkout-button" type="submit">PLACE DEMO ORDER →</button>
-            <p className="shipping-note">Demo only: this creates a local order confirmation, not a real order or payment.</p>
+            {checkoutError && <p className="login-error" role="alert">{checkoutError}</p>}
+            <button className="checkout-button" type="submit" disabled={placingOrder}>{placingOrder ? "PLACING ORDER…" : "PLACE ORDER →"}</button>
+            <p className="shipping-note">Your order is saved to the HIMORA database. Online payment gateways are not connected yet.</p>
           </form>
+        </div>
+      </div>}
+
+      {showOrders&&<div className="overlay" onClick={()=>setShowOrders(false)}>
+        <div className="cart-drawer" onClick={e=>e.stopPropagation()}>
+          <div className="drawer-heading"><h2>MY ORDERS</h2><button onClick={()=>setShowOrders(false)}>×</button></div>
+          {orders.length===0 ? <div className="empty-state">You haven't placed any orders yet.</div> : orders.map(o => (
+            <div className="order-row" key={o.id}>
+              <div className="order-row-head"><strong>{o.id}</strong><span>{o.date}</span></div>
+              <p>{o.items.map(i => `${i.name} × ${i.qty} (${i.size}, ${i.color})`).join(" · ")}</p>
+              <div className="order-row-foot"><strong>{money(o.total)}</strong><span>{o.status.toUpperCase()} · {o.customer.payment}</span></div>
+            </div>
+          ))}
         </div>
       </div>}
 
@@ -547,7 +620,7 @@ function App() {
           <div className="success-icon">✓</div>
           <div className="eyebrow">THANK YOU FOR CHOOSING HIMORA</div>
           <h2>ORDER RECEIVED!</h2>
-          <p>Your demo order has been created successfully.</p>
+          <p>Your order has been saved to the HIMORA database.</p>
           <div className="order-number">ORDER ID: {order.id}</div>
           <div className="subtotal"><span>ORDER TOTAL</span><strong>{money(order.total)}</strong></div>
           <p className="shipping-note">Customer: {order.customer.name}<br/>City: {order.customer.city}<br/>Payment: {order.customer.payment}</p>

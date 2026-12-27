@@ -1385,3 +1385,53 @@ footer {
   .login-visual { min-height: auto; padding: 44px 28px; }
   .login-card { padding: 36px 24px; }
 }
+
+/* DATABASE STATUS & ORDER HISTORY */
+.db-banner {
+  background: #7c2d24;
+  color: #fff;
+  padding: 11px 7%;
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.db-banner button {
+  border: 1px solid #fff;
+  background: transparent;
+  color: #fff;
+  padding: 4px 12px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+.checkout-button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.order-row {
+  padding: 18px 0;
+  border-bottom: 1px solid var(--border);
+}
+.order-row-head,
+.order-row-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11px;
+}
+.order-row-head span,
+.order-row-foot span {
+  color: var(--muted);
+  font-size: 10px;
+}
+.order-row p {
+  font-size: 11px;
+  line-height: 1.7;
+  color: #555;
+  margin: 10px 0;
+}
