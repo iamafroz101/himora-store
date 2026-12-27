@@ -1,30 +1,110 @@
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import "./App.css";
 
 const PRODUCTS = [
-  {id:1,name:"Gothic Arch Oversized Tee",category:"T-Shirts",price:1990,oldPrice:2490,colors:["Washed Black","Vintage Bone"],stock:18,tag:"BESTSELLER",type:"tee",image:"/images/tee-gothic.jpg",description:"Heavyweight oversized cotton tee with an ornate gothic cathedral, floral and mountain back illustration."},
-  {id:2,name:"Celestial Statue Tee",category:"T-Shirts",price:2190,oldPrice:2690,colors:["Charcoal","Vintage Bone"],stock:12,tag:"NEW DROP",type:"celestial",image:"/images/tee-celestial.jpg",description:"Vintage-inspired celestial artwork with a statement oversized back graphic."},
-  {id:3,name:"Himalayan Relic Tee",category:"T-Shirts",price:1990,oldPrice:2490,colors:["Vintage Bone","Washed Black"],stock:20,tag:"LIMITED",type:"mountain",image:"/images/tee-mountain.jpg",description:"Inspired by Himalayan landscapes, vintage illustrations and modern streetwear."},
-  {id:4,name:"Essential Oversized Shirt",category:"Shirts",price:2590,oldPrice:3190,colors:["Vintage Bone","Washed Black"],stock:15,tag:"POPULAR",type:"shirt",image:"/images/shirt-essential.jpg",description:"Relaxed premium cotton shirt with subtle HIMORA embroidery."},
-  {id:5,name:"Heritage Signature Shirt",category:"Shirts",price:2790,oldPrice:3390,colors:["Washed Black","Burgundy"],stock:9,tag:"EXCLUSIVE",type:"shirt2",image:"/images/shirt-heritage.jpg",description:"Contemporary streetwear shirt with gothic signature detailing."},
-  {id:6,name:"Shadow Tailored Pants",category:"Pants",price:2990,oldPrice:3690,colors:["Washed Black","Charcoal"],stock:16,tag:"BESTSELLER",type:"pants",image:"/images/pants-shadow.jpg",description:"Relaxed straight-leg trousers with branded details."},
-  {id:7,name:"Urban Utility Cargo",category:"Pants",price:3490,oldPrice:4190,colors:["Olive","Washed Black"],stock:10,tag:"NEW DROP",type:"cargo",image:"/images/pants-cargo.jpg",description:"Premium cotton twill cargo with oversized utility pockets."},
-  {id:8,name:"Black Cathedral Hoodie",category:"Hoodies",price:3990,oldPrice:4690,colors:["Washed Black","Charcoal"],stock:14,tag:"BESTSELLER",type:"hoodie",image:"/images/hoodie-cathedral.jpg",description:"Heavyweight fleece hoodie with an elaborate gothic back print."},
-  {id:9,name:"Heritage Crest Hoodie",category:"Hoodies",price:3790,oldPrice:4490,colors:["Sand","Washed Black"],stock:11,tag:"NEW DROP",type:"hoodie2",image:"/images/hoodie-heritage.jpg",description:"Premium oversized hoodie featuring the signature HIMORA shield crest."},
-  {id:10,name:"HIMORA Varsity Jacket",category:"Jackets",price:5990,oldPrice:6990,colors:["Washed Black","Burgundy"],stock:8,tag:"EXCLUSIVE",type:"varsity",image:"/images/jacket-varsity.jpg",description:"Premium varsity jacket with gothic embroidery and signature H emblem."},
-  {id:11,name:"Heritage Bomber Jacket",category:"Jackets",price:5490,oldPrice:6490,colors:["Washed Black","Olive"],stock:7,tag:"LIMITED",type:"bomber",image:"/images/jacket-bomber.jpg",description:"Modern relaxed bomber with a vintage HIMORA back graphic."}
+  {id:1,name:"Gothic Arch Oversized Tee",category:"T-Shirts",price:1990,oldPrice:2490,colors:["Washed Black","Vintage Bone"],stock:18,tag:"BESTSELLER",type:"tee",description:"Heavyweight oversized cotton tee with an ornate gothic cathedral, floral and mountain back illustration."},
+  {id:2,name:"Celestial Statue Tee",category:"T-Shirts",price:2190,oldPrice:2690,colors:["Charcoal","Vintage Bone"],stock:12,tag:"NEW DROP",type:"celestial",description:"Vintage-inspired celestial artwork with a statement oversized back graphic."},
+  {id:3,name:"Himalayan Relic Tee",category:"T-Shirts",price:1990,oldPrice:2490,colors:["Vintage Bone","Washed Black"],stock:20,tag:"LIMITED",type:"mountain",description:"Inspired by Himalayan landscapes, vintage illustrations and modern streetwear."},
+  {id:4,name:"Essential Oversized Shirt",category:"Shirts",price:2590,oldPrice:3190,colors:["Vintage Bone","Washed Black"],stock:15,tag:"POPULAR",type:"shirt",description:"Relaxed premium cotton shirt with subtle HIMORA embroidery."},
+  {id:5,name:"Heritage Signature Shirt",category:"Shirts",price:2790,oldPrice:3390,colors:["Washed Black","Burgundy"],stock:9,tag:"EXCLUSIVE",type:"shirt2",description:"Contemporary streetwear shirt with gothic signature detailing."},
+  {id:6,name:"Shadow Tailored Pants",category:"Pants",price:2990,oldPrice:3690,colors:["Washed Black","Charcoal"],stock:16,tag:"BESTSELLER",type:"pants",description:"Relaxed straight-leg trousers with branded details."},
+  {id:7,name:"Urban Utility Cargo",category:"Pants",price:3490,oldPrice:4190,colors:["Olive","Washed Black"],stock:10,tag:"NEW DROP",type:"cargo",description:"Premium cotton twill cargo with oversized utility pockets."},
+  {id:8,name:"Black Cathedral Hoodie",category:"Hoodies",price:3990,oldPrice:4690,colors:["Washed Black","Charcoal"],stock:14,tag:"BESTSELLER",type:"hoodie",description:"Heavyweight fleece hoodie with an elaborate gothic back print."},
+  {id:9,name:"Heritage Crest Hoodie",category:"Hoodies",price:3790,oldPrice:4490,colors:["Sand","Washed Black"],stock:11,tag:"NEW DROP",type:"hoodie2",description:"Premium oversized hoodie featuring the signature HIMORA shield crest."},
+  {id:10,name:"HIMORA Varsity Jacket",category:"Jackets",price:5990,oldPrice:6990,colors:["Washed Black","Burgundy"],stock:8,tag:"EXCLUSIVE",type:"varsity",description:"Premium varsity jacket with gothic embroidery and signature H emblem."},
+  {id:11,name:"Heritage Bomber Jacket",category:"Jackets",price:5490,oldPrice:6490,colors:["Washed Black","Olive"],stock:7,tag:"LIMITED",type:"bomber",description:"Modern relaxed bomber with a vintage HIMORA back graphic."}
 ];
 
 const CATEGORIES = ["All","T-Shirts","Shirts","Pants","Hoodies","Jackets"];
 const SIZES = ["S","M","L","XL","XXL"];
 const money = n => "NPR " + n.toLocaleString("en-IN");
 
+function Garment({type,back=false,color="Washed Black"}) {
+  const fabric = {
+    "Washed Black":"#191817",
+    "Charcoal":"#373634",
+    "Vintage Bone":"#e5dccb",
+    "Sand":"#b6a58b",
+    "Burgundy":"#552d35",
+    "Olive":"#555541"
+  }[color] || "#191817";
+
+  const dark = ["Washed Black","Charcoal","Burgundy"].includes(color);
+  const ink = dark ? "#d2b27e" : "#332a20";
+  const pants = ["pants","cargo"].includes(type);
+  const jacket = ["varsity","bomber"].includes(type);
+  const hoodie = type.includes("hoodie");
+  const shirt = type.includes("shirt");
+  const print = {
+    tee:["GOTHIC ARCH","OWN YOUR STORY"],
+    celestial:["CELESTIAL","MMXXVI"],
+    mountain:["HIMALAYAN RELIC","AD ASTRA"],
+    shirt:["HIMORA","ESSENTIAL"],
+    shirt2:["HIMORA","HERITAGE"],
+    hoodie:["BLACK CATHEDRAL","OWN YOUR STORY"],
+    hoodie2:["HERITAGE CREST","FORTIS FORTUNA"],
+    varsity:["HIMORA","MMXXVI"],
+    bomber:["HIMORA","EST. 2026"],
+    pants:["HIMORA","SIGNATURE"],
+    cargo:["HIMORA","UTILITY"]
+  }[type] || ["HIMORA","OWN YOUR STORY"];
+
+  return (
+    <svg viewBox="0 0 300 330" className="garment-art" role="img" aria-label={`HIMORA ${type} ${back?"back":"front"} view`}>
+      <defs>
+        <linearGradient id={`cloth-${type}-${color}-${back}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor={fabric}/>
+          <stop offset="100%" stopColor={dark?"#090909":"#f2eadb"}/>
+        </linearGradient>
+      </defs>
+      {pants ? (
+        <g className="fabric">
+          <path d="M84 35 L216 35 L208 120 L198 305 L153 305 L149 145 L137 305 L92 305 L91 120 Z" fill={`url(#cloth-${type}-${color}-${back})`} stroke={ink} strokeWidth="2"/>
+          <path d="M85 76 L215 76 M150 38 L150 145" stroke={ink} strokeWidth="2" fill="none"/>
+          <path d="M93 100 L130 100 L127 143 L93 143 Z" fill="none" stroke={ink}/>
+          {type==="cargo" && <><path d="M169 110 L207 110 L204 166 L169 166 Z" fill="none" stroke={ink} strokeWidth="2"/><path d="M172 118 L203 118" stroke={ink}/></>}
+          <text x="150" y="62" fill={ink} textAnchor="middle" fontSize="10" letterSpacing="3">HIMORA</text>
+          <path d="M91 305 L137 305 M153 305 L198 305" stroke={ink} strokeWidth="3"/>
+        </g>
+      ) : (
+        <g className="fabric">
+          {hoodie && <path d="M107 62 Q108 13 150 17 Q192 13 193 62 L174 107 Q150 80 126 107 Z" fill={fabric} stroke={ink} strokeWidth="2"/>}
+          <path d="M112 48 L75 67 L37 122 L69 145 L88 116 L81 285 L219 285 L212 116 L231 145 L263 122 L225 67 L188 48 L170 71 L130 71 Z" fill={`url(#cloth-${type}-${color}-${back})`} stroke={ink} strokeWidth="2" strokeLinejoin="round"/>
+          {shirt && <path d="M127 68 L150 97 L173 68 L160 113 L150 102 L140 113 Z" fill={dark?"#292624":"#f5eee2"} stroke={ink}/>}
+          {jacket && <><path d="M150 74 L150 285" stroke={ink} strokeWidth="3"/><path d="M81 265 L219 265" stroke={ink} strokeWidth="5"/><path d="M84 80 L107 88 M193 88 L216 80" stroke={ink} strokeWidth="5"/></>}
+          {hoodie && <><path d="M131 68 L150 99 L169 68" fill="none" stroke={ink} strokeWidth="2"/><path d="M131 83 L128 129 M169 83 L172 129" stroke={ink} strokeWidth="2"/></>}
+          {!back ? (
+            <g>
+              {jacket ? <><circle cx="150" cy="155" r="30" fill="none" stroke={ink} strokeWidth="2"/><text x="150" y="165" textAnchor="middle" fill={ink} fontSize="30" fontFamily="serif">H</text></> :
+                <><text x="150" y="150" fill={ink} textAnchor="middle" fontSize="13" letterSpacing="3">HIMORA</text><path d="M137 157 L150 177 L163 157 Z" fill="none" stroke={ink} strokeWidth="2"/><text x="150" y="191" fill={ink} textAnchor="middle" fontSize="7" letterSpacing="2">EST. 2026</text></>}
+            </g>
+          ) : (
+            <g>
+              <circle cx="150" cy="158" r="55" fill="none" stroke={ink} strokeWidth="1.5"/>
+              <circle cx="150" cy="158" r="47" fill="none" stroke={ink} strokeDasharray="3 4"/>
+              <text x="150" y="120" fill={ink} fontSize="14" fontWeight="bold" textAnchor="middle" letterSpacing="2">{print[0]}</text>
+              <path d="M113 170 Q130 135 150 151 Q170 135 187 170 Q170 205 150 209 Q130 205 113 170Z" fill="none" stroke={ink} strokeWidth="2"/>
+              {type==="mountain" ? <path d="M120 181 L143 151 L155 168 L167 148 L184 181Z" fill="none" stroke={ink} strokeWidth="2"/> :
+                <><path d="M128 182 L150 150 L172 182 M137 182 L150 164 L163 182" fill="none" stroke={ink} strokeWidth="2"/><circle cx="150" cy="175" r="6" fill="none" stroke={ink}/></>}
+              <text x="150" y="227" fill={ink} fontSize="9" textAnchor="middle" letterSpacing="3">HIMORA</text>
+              <text x="150" y="240" fill={ink} fontSize="7" textAnchor="middle" letterSpacing="2">{print[1]}</text>
+            </g>
+          )}
+          <rect x="102" y="254" width="96" height="18" rx="2" fill={dark?"#292624":"#c9bda8"}/>
+          <text x="150" y="266" textAnchor="middle" fill={ink} fontSize="8" letterSpacing="2">HIMORA</text>
+        </g>
+      )}
+    </svg>
+  );
+}
+
 function App() {
   const [category,setCategory] = useState("All");
   const [search,setSearch] = useState("");
   const [sort,setSort] = useState("featured");
   const [selected,setSelected] = useState(null);
+  const [viewBack,setViewBack] = useState(false);
   const [size,setSize] = useState("L");
   const [color,setColor] = useState("");
   const [cart,setCart] = useState([]);
@@ -34,25 +114,25 @@ function App() {
   const [order,setOrder] = useState(null);
   const [mobileMenu,setMobileMenu] = useState(false);
   const [notice,setNotice] = useState("");
-  const [customer,setCustomer] = useState(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem("himora_user") || "null");
-      return {
-        name: saved?.name || "",phone:"",email: saved?.email || "",city:"Kathmandu",address:"",payment:"Cash on Delivery"
-      };
-    } catch {
-      return { name:"",phone:"",email:"",city:"Kathmandu",address:"",payment:"Cash on Delivery" };
-    }
+  const [customer,setCustomer] = useState({
+    name:"",phone:"",email:"",city:"Kathmandu",address:"",payment:"Cash on Delivery"
   });
+  const [user, setUser] = useState(null);
   const [authView, setAuthView] = useState("store");
   const [loginForm, setLoginForm] = useState({ email: "", password: "", name: "" });
   const [loginError, setLoginError] = useState("");
   const [authMode, setAuthMode] = useState("login");
 
-  const [user, setUser] = useState(() => {
-    try { return JSON.parse(localStorage.getItem("himora_user") || "null"); }
-    catch { return null; }
-  });
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("himora_user");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        setUser(parsed);
+        setCustomer((c) => ({ ...c, name: parsed.name || c.name, email: parsed.email || c.email }));
+      }
+    } catch {}
+  }, []);
 
   const filtered = useMemo(() => {
     let list = PRODUCTS.filter(p =>
@@ -76,6 +156,7 @@ function App() {
     setSelected(p);
     setColor(p.colors[0]);
     setSize("L");
+    setViewBack(false);
   }
 
   function addToCart(product,chosenSize=size,chosenColor=color) {
@@ -288,14 +369,8 @@ function App() {
           <a href="#shop" className="gold-button">SHOP THE COLLECTION →</a>
         </div>
         <div className="hero-product">
-          <div className="hero-photo-frame">
-            <img src="/images/hero-model.jpg" alt="HIMORA streetwear model in black hoodie" className="hero-photo" loading="eager" />
-            <div className="hero-photo-overlay">
-              <span className="hero-brand-mark">HIMORA</span>
-              <span className="hero-brand-sub">OWN YOUR STORY</span>
-            </div>
-          </div>
-          <span className="hero-capsule">CAPSULE 01 — THE HERITAGE EDIT</span>
+          <Garment type="hoodie" back color="Washed Black"/>
+          <span>CAPSULE 01 — THE HERITAGE EDIT</span>
         </div>
         <div className="hero-bottom"><span>DESIGNED IN NEPAL</span><span>CRAFTED FOR THE BOLD</span></div>
       </section>
@@ -315,13 +390,10 @@ function App() {
         </div>
         <div className="category-grid">
           {CATEGORIES.slice(1).map((c,i)=>{
-            const images=["/images/tee-gothic.jpg","/images/shirt-essential.jpg","/images/pants-shadow.jpg","/images/hoodie-cathedral.jpg","/images/jacket-varsity.jpg"];
-            return <button className="category-card" key={c} onClick={()=>{setAuthView("store"); setCategory(c); setTimeout(()=>document.getElementById("shop").scrollIntoView({behavior:"smooth"}), 50);}}>
-              <div className="category-photo-wrap">
-                <img src={images[i]} alt={`HIMORA ${c}`} className="category-photo" loading="lazy" />
-                <div className="category-photo-brand"><span>HIMORA</span></div>
-              </div>
-              <span className="category-label">{c.toUpperCase()} ↗</span>
+            const types=["tee","shirt","pants","hoodie","varsity"];
+            return <button className="category-card" key={c} onClick={()=>{setCategory(c);document.getElementById("shop").scrollIntoView({behavior:"smooth"})}}>
+              <Garment type={types[i]} back color="Washed Black"/>
+              <span>{c.toUpperCase()} ↗</span>
             </button>;
           })}
         </div>
@@ -353,8 +425,7 @@ function App() {
             <div className="product-picture" onClick={()=>openProduct(p)}>
               <span className="product-tag">{p.tag}</span>
               <button className="wish-button" aria-label="Toggle wishlist" onClick={e=>{e.stopPropagation();toggleWish(p.id)}}>{wishlist.includes(p.id)?"♥":"♡"}</button>
-              <img src={p.image} alt={p.name} className="product-photo" loading="lazy" />
-              <div className="product-photo-brand">HIMORA</div>
+              <Garment type={p.type} back color={p.colors[0]}/>
               <button className="quick-view">QUICK VIEW +</button>
             </div>
             <div className="product-info">
@@ -374,13 +445,7 @@ function App() {
           <p>Distinctive graphics. Premium materials. An identity of your own.</p>
           <a href="#shop" className="gold-button">DISCOVER HIMORA →</a>
         </div>
-        <div className="campaign-photo-frame">
-          <img src="/images/jacket-varsity.jpg" alt="HIMORA varsity jacket campaign" className="campaign-photo" loading="lazy" />
-          <div className="campaign-photo-brand">
-            <span className="campaign-brand-main">HIMORA</span>
-            <span className="campaign-brand-sub">SIGNATURE COLLECTION</span>
-          </div>
-        </div>
+        <Garment type="varsity" back color="Washed Black"/>
       </section>
 
       <section className="brand-story section" id="story">
@@ -415,15 +480,10 @@ function App() {
         <div className="product-modal" onClick={e=>e.stopPropagation()}>
           <button className="modal-close" onClick={()=>setSelected(null)}>×</button>
           <div className="modal-image">
-            <div className="modal-photo-wrap">
-              <img src={selected.image} alt={`${selected.name} - HIMORA`} className="modal-photo" />
-              <div className="modal-photo-brand">
-                <span className="modal-brand-name">HIMORA</span>
-                <span className="modal-brand-tag">OWN YOUR STORY</span>
-              </div>
-            </div>
+            <Garment type={selected.type} back={viewBack} color={color}/>
             <div className="view-controls">
-              <span className="view-note">HIMORA ORIGINAL</span>
+              <button className={!viewBack?"active":""} onClick={()=>setViewBack(false)}>FRONT</button>
+              <button className={viewBack?"active":""} onClick={()=>setViewBack(true)}>BACK</button>
             </div>
           </div>
           <div className="modal-info">
@@ -452,10 +512,7 @@ function App() {
           <div className="drawer-heading"><h2>YOUR SHOPPING BAG ({cartCount})</h2><button onClick={()=>setShowCart(false)}>×</button></div>
           {cart.length===0?<div className="empty-state">Your bag is empty.<br/><button className="gold-button" onClick={()=>setShowCart(false)}>CONTINUE SHOPPING</button></div>:<>
             {cart.map(p=><div className="cart-item" key={p.key}>
-              <div className="cart-thumb-wrap">
-                <img src={p.image} alt={p.name} className="cart-thumb" />
-                <span className="cart-thumb-brand">HIMORA</span>
-              </div>
+              <Garment type={p.type} color={p.color}/>
               <div className="cart-item-info">
                 <h4>{p.name}</h4><p>{p.color} · Size {p.size}</p><strong>{money(p.price)}</strong>
                 <div className="quantity"><button onClick={()=>changeQty(p.key,-1)}>−</button><span>{p.qty}</span><button onClick={()=>changeQty(p.key,1)}>+</button><button className="remove" onClick={()=>changeQty(p.key,-p.qty)}>REMOVE</button></div>
