@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -7,8 +8,10 @@ import {
   SESSION_DAYS,
   apiError,
   createOrder,
+  createProduct,
   createSession,
   db,
+  deleteProduct,
   deleteSession,
   getAccountState,
   getUserBySession,
@@ -16,6 +19,7 @@ import {
   initDb,
   listOrders,
   listProducts,
+  updateProduct,
   mergeAccountState,
   replaceCart,
   replaceWishlist,
@@ -27,6 +31,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const distDir = path.join(root, 'dist');
 const PORT = Number(process.env.PORT || 3001);
 const HOST = process.env.HOST || '0.0.0.0';
+const ADMIN_PASSWORD = process.env.HIMORA_ADMIN_PASSWORD || 'himora123';
+const ADMIN_TOKEN = crypto.createHmac('sha256', ADMIN_PASSWORD).update('himora-admin-session').digest('hex');
 
 initDb();
 
@@ -73,13 +79,31 @@ function clearCookie(req) {
   return `himora_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
 }
 
+function adminCookie(req) {
+  const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+  return `himora_admin=${ADMIN_TOKEN}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${7 * 86400}${secure}`;
+}
+
+function clearAdminCookie(req) {
+  const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+  return `himora_admin=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
+}
+
+function isAdminRequest(req) {
+  const cookies = getCookies(req);
+  const provided = cookies.himora_admin || '';
+  const a = Buffer.from(provided);
+  const b = Buffer.from(ADMIN_TOKEN);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
     req.on('data', (chunk) => {
       size += chunk.length;
-      if (size > 1024 * 1024) {
+      if (size > 8 * 1024 * 1024) {
         reject(apiError(413, 'Request body too large.'));
         req.destroy();
         return;
@@ -161,8 +185,44 @@ const server = http.createServer(async (req, res) => {
       }, corsHeaders);
     }
 
+    if (pathname === '/api/admin/login' && req.method === 'POST') {
+      const password = String(body.password || '');
+      const a = Buffer.from(password);
+      const b = Buffer.from(ADMIN_PASSWORD);
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+        throw apiError(401, 'Incorrect admin password.');
+      }
+      return sendJson(res, 200, { ok: true }, { ...corsHeaders, 'Set-Cookie': adminCookie(req) });
+    }
+
+    if (pathname === '/api/admin/logout' && req.method === 'POST') {
+      return sendJson(res, 200, { ok: true }, { ...corsHeaders, 'Set-Cookie': clearAdminCookie(req) });
+    }
+
+    if (pathname === '/api/admin/session' && req.method === 'GET') {
+      return sendJson(res, 200, { authenticated: isAdminRequest(req) }, corsHeaders);
+    }
+
     if (pathname === '/api/products' && req.method === 'GET') {
       return sendJson(res, 200, { products: listProducts() }, corsHeaders);
+    }
+
+    if (pathname === '/api/products' && req.method === 'POST') {
+      if (!isAdminRequest(req)) throw apiError(401, 'Admin sign-in required.');
+      return sendJson(res, 201, { product: createProduct(body) }, corsHeaders);
+    }
+
+    const productMatch = pathname.match(/^\/api\/products\/(\d+)$/);
+    if (productMatch) {
+      const productId = Number(productMatch[1]);
+      if (req.method === 'PUT') {
+        if (!isAdminRequest(req)) throw apiError(401, 'Admin sign-in required.');
+        return sendJson(res, 200, { product: updateProduct(productId, body) }, corsHeaders);
+      }
+      if (req.method === 'DELETE') {
+        if (!isAdminRequest(req)) throw apiError(401, 'Admin sign-in required.');
+        return sendJson(res, 200, deleteProduct(productId), corsHeaders);
+      }
     }
 
     if (pathname === '/api/auth/me' && req.method === 'GET') {

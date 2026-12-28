@@ -17,6 +17,20 @@ import {
 
 import "./App.css";
 
+/* DATABASE API */
+
+async function api(path, options = {}) {
+  const response = await fetch(`/api${path}`, {
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    ...options
+  });
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "Database request failed.");
+  return data;
+}
+
 /* INITIAL HIMORA COLLECTION */
 
 const initialProducts = [
@@ -278,6 +292,8 @@ export default function App() {
     }
   });
 
+  const [dbConnected, setDbConnected] = useState(false);
+
   const [selected, setSelected] = useState(initialProducts[0]);
 
   const [cart, setCart] = useState([]);
@@ -302,6 +318,28 @@ export default function App() {
   const [photoFiles, setPhotoFiles] = useState([]);
 
   useEffect(() => {
+    let active = true;
+
+    api("/products")
+      .then((data) => {
+        if (!active || !Array.isArray(data.products) || !data.products.length) return;
+        setProducts(data.products);
+        setDbConnected(true);
+      })
+      .catch(() => {});
+
+    api("/admin/session")
+      .then((data) => {
+        if (active && data.authenticated) setAdmin(true);
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     localStorage.setItem("himora-products", JSON.stringify(products));
   }, [products]);
 
@@ -315,15 +353,29 @@ export default function App() {
     notify("Product added to your bag!");
   }
 
-  function login(e) {
+  async function login(e) {
     e.preventDefault();
 
-    if (password === "himora123") {
+    try {
+      await api("/admin/login", {
+        method: "POST",
+        body: JSON.stringify({ password })
+      });
       setAdmin(true);
       setPassword("");
-    } else {
-      notify("Incorrect password!");
+    } catch (err) {
+      if (!dbConnected && password === "himora123") {
+        setAdmin(true);
+        setPassword("");
+      } else {
+        notify(err.message || "Incorrect password!");
+      }
     }
+  }
+
+  function logoutAdmin() {
+    setAdmin(false);
+    api("/admin/logout", { method: "POST" }).catch(() => {});
   }
 
   async function addProduct(e) {
@@ -334,13 +386,24 @@ export default function App() {
     try {
       const images = await Promise.all(photoFiles.map(fileToDataUrl));
 
-      const newProduct = {
+      const payload = {
         ...form,
-        id: Date.now(),
         price: Number(form.price),
         tag: "NEW ARRIVAL",
         images
       };
+
+      let newProduct;
+
+      if (dbConnected) {
+        const data = await api("/products", {
+          method: "POST",
+          body: JSON.stringify(payload)
+        });
+        newProduct = data.product;
+      } else {
+        newProduct = { ...payload, id: Date.now() };
+      }
 
       setProducts((current) => [...current, newProduct]);
       setSelected(newProduct);
@@ -354,20 +417,28 @@ export default function App() {
       });
       setPhotoFiles([]);
       notify("New HIMORA product added!");
-    } catch {
-      notify("Could not save the photos. Try fewer or smaller images.");
+    } catch (err) {
+      notify(err.message || "Could not save the photos. Try fewer or smaller images.");
     }
   }
 
-  function deleteProduct(id) {
-    setProducts(products.filter(p => p.id !== id));
+  async function deleteProduct(id) {
+    try {
+      if (dbConnected) {
+        await api(`/products/${id}`, { method: "DELETE" });
+      }
 
-    if (selected.id === id) {
       const remaining = products.filter(p => p.id !== id);
-      if (remaining.length) setSelected(remaining[0]);
-    }
+      setProducts(remaining);
 
-    notify("Product removed!");
+      if (selected.id === id && remaining.length) {
+        setSelected(remaining[0]);
+      }
+
+      notify("Product removed!");
+    } catch (err) {
+      notify(err.message || "Could not remove the product.");
+    }
   }
 
   const total = cart.reduce(
@@ -799,7 +870,7 @@ export default function App() {
 
               <button
                 className="logout"
-                onClick={() => setAdmin(false)}
+                onClick={logoutAdmin}
               >
                 LOG OUT
               </button>

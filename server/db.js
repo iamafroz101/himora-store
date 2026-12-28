@@ -26,6 +26,9 @@ export function initDb() {
       tag TEXT NOT NULL DEFAULT '',
       type TEXT NOT NULL,
       description TEXT NOT NULL,
+      color TEXT NOT NULL DEFAULT '#242323',
+      accent TEXT NOT NULL DEFAULT '#c5a36a',
+      images TEXT NOT NULL DEFAULT '[]',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -95,16 +98,32 @@ export function initDb() {
     );
   `);
 
+  // Migrate databases created before the storefront colour/image columns existed.
+  const columns = new Set(db.prepare('PRAGMA table_info(products)').all().map(c => c.name));
+  for (const [column, definition] of Object.entries({
+    color: "TEXT NOT NULL DEFAULT '#242323'",
+    accent: "TEXT NOT NULL DEFAULT '#c5a36a'",
+    images: "TEXT NOT NULL DEFAULT '[]'"
+  })) {
+    if (!columns.has(column)) {
+      db.exec(`ALTER TABLE products ADD COLUMN ${column} ${definition}`);
+    }
+  }
+
   const count = db.prepare('SELECT COUNT(*) AS count FROM products').get().count;
   if (count === 0) {
     const insert = db.prepare(`
-      INSERT INTO products (id, name, category, price, old_price, colors, stock, tag, type, description)
-      VALUES (@id, @name, @category, @price, @oldPrice, @colors, @stock, @tag, @type, @description)
+      INSERT INTO products (id, name, category, price, old_price, colors, stock, tag, type, description, color, accent, images)
+      VALUES (@id, @name, @category, @price, @oldPrice, @colors, @stock, @tag, @type, @description, @color, @accent, @images)
     `);
     db.exec('BEGIN');
     try {
       for (const product of PRODUCTS) {
-        insert.run({ ...product, colors: JSON.stringify(product.colors) });
+        insert.run({
+          ...product,
+          colors: JSON.stringify(product.colors),
+          images: JSON.stringify(product.images || [])
+        });
       }
       db.exec('COMMIT');
       console.log(`Seeded ${PRODUCTS.length} HIMORA products.`);
@@ -115,8 +134,86 @@ export function initDb() {
   }
 }
 
+function parseJson(value, fallback) {
+  try {
+    return JSON.parse(value);
+  } catch {
+    return fallback;
+  }
+}
+
 export function listProducts() {
   return db.prepare('SELECT * FROM products ORDER BY id').all().map(mapProduct);
+}
+
+export function getProduct(id) {
+  const row = db.prepare('SELECT * FROM products WHERE id = ?').get(id);
+  return row ? mapProduct(row) : null;
+}
+
+export function createProduct(data) {
+  const name = String(data.name || '').trim();
+  const category = String(data.category || 'HOODIES').trim();
+  const price = Number(data.price);
+  if (!name) throw apiError(400, 'Product name is required.');
+  if (!Number.isFinite(price) || price <= 0) throw apiError(400, 'Product price must be greater than zero.');
+
+  const colors = Array.isArray(data.colors) && data.colors.length ? data.colors : ['Washed Black'];
+  const color = /^#[0-9a-fA-F]{6}$/.test(data.color || '') ? data.color : '#242323';
+  const accent = /^#[0-9a-fA-F]{6}$/.test(data.accent || '') ? data.accent : '#c5a36a';
+  const images = Array.isArray(data.images) ? data.images.filter(i => typeof i === 'string') : [];
+
+  const result = db.prepare(`
+    INSERT INTO products (name, category, price, old_price, colors, stock, tag, type, description, color, accent, images)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    name,
+    category,
+    Math.round(price),
+    Math.round(Number(data.oldPrice) || price),
+    JSON.stringify(colors),
+    Math.max(0, Math.round(Number(data.stock) || 0)),
+    String(data.tag || 'NEW ARRIVAL'),
+    String(data.type || 'custom'),
+    String(data.description || ''),
+    color,
+    accent,
+    JSON.stringify(images)
+  );
+
+  return getProduct(Number(result.lastInsertRowid));
+}
+
+export function updateProduct(id, data) {
+  const existing = getProduct(id);
+  if (!existing) throw apiError(404, 'Product not found.');
+  const price = data.price !== undefined ? Number(data.price) : existing.price;
+  if (!Number.isFinite(price) || price <= 0) throw apiError(400, 'Product price must be greater than zero.');
+
+  db.prepare(`
+    UPDATE products
+    SET name = ?, category = ?, price = ?, old_price = ?, tag = ?, description = ?, color = ?, accent = ?, images = ?
+    WHERE id = ?
+  `).run(
+    data.name !== undefined ? String(data.name).trim() || existing.name : existing.name,
+    data.category !== undefined ? String(data.category).trim() || existing.category : existing.category,
+    Math.round(price),
+    Math.round(Number(data.oldPrice) || existing.oldPrice || price),
+    data.tag !== undefined ? String(data.tag) : existing.tag,
+    data.description !== undefined ? String(data.description) : existing.description,
+    /^#[0-9a-fA-F]{6}$/.test(data.color || '') ? data.color : existing.color,
+    /^#[0-9a-fA-F]{6}$/.test(data.accent || '') ? data.accent : existing.accent,
+    Array.isArray(data.images) ? JSON.stringify(data.images.filter(i => typeof i === 'string')) : JSON.stringify(existing.images),
+    id
+  );
+
+  return getProduct(id);
+}
+
+export function deleteProduct(id) {
+  const result = db.prepare('DELETE FROM products WHERE id = ?').run(id);
+  if (result.changes === 0) throw apiError(404, 'Product not found.');
+  return { ok: true, id: Number(id) };
 }
 
 function mapProduct(row) {
@@ -126,11 +223,14 @@ function mapProduct(row) {
     category: row.category,
     price: row.price,
     oldPrice: row.old_price,
-    colors: JSON.parse(row.colors),
+    colors: parseJson(row.colors, ['Washed Black']),
     stock: row.stock,
     tag: row.tag,
     type: row.type,
-    description: row.description
+    description: row.description,
+    color: row.color,
+    accent: row.accent,
+    images: parseJson(row.images, [])
   };
 }
 
