@@ -26,7 +26,19 @@ async function api(path, options = {}) {
     ...options
   });
 
-  const data = await response.json().catch(() => ({}));
+  const contentType = response.headers.get("content-type") || "";
+  const data = contentType.includes("application/json")
+    ? await response.json().catch(() => null)
+    : null;
+
+  if (!data) {
+    throw new Error(
+      response.status >= 500 || response.status === 404
+        ? "Admin server is waking up or unreachable. Please wait a few seconds and try again."
+        : "Admin server returned an invalid response. Please try again shortly."
+    );
+  }
+
   if (!response.ok) throw new Error(data.error || "Database request failed.");
   return data;
 }
@@ -325,6 +337,8 @@ export default function App() {
 
   const [password, setPassword] = useState("");
 
+  const [adminError, setAdminError] = useState("");
+
   const [message, setMessage] = useState("");
 
   const [form, setForm] = useState({
@@ -396,6 +410,7 @@ export default function App() {
 
   async function login(e) {
     e.preventDefault();
+    setAdminError("");
 
     try {
       await api("/admin/login", {
@@ -406,6 +421,7 @@ export default function App() {
       setUsername("");
       setPassword("");
     } catch (err) {
+      setAdminError(err.message || "Could not sign in.");
       notify(err.message || "Could not sign in.");
     }
   }
@@ -792,7 +808,7 @@ export default function App() {
                 autoComplete="username"
                 placeholder="Admin username"
                 value={username}
-                onChange={e => setUsername(e.target.value)}
+                onChange={e => { setUsername(e.target.value); setAdminError(""); }}
                 required
               />
 
@@ -801,13 +817,19 @@ export default function App() {
                 autoComplete="current-password"
                 placeholder="Admin password"
                 value={password}
-                onChange={e => setPassword(e.target.value)}
+                onChange={e => { setPassword(e.target.value); setAdminError(""); }}
                 required
               />
 
               <button type="submit" disabled={adminConfigured !== true}>
                 ENTER DASHBOARD ↗
               </button>
+
+              {adminError && (
+                <p className="admin-error" role="alert">
+                  {adminError}
+                </p>
+              )}
 
               <small>
                 {adminConfigured === false

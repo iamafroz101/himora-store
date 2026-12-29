@@ -515,6 +515,15 @@ a {
   border: 1px solid #55452e;
 }
 
+.admin-login .admin-error {
+  margin: 0;
+  padding: 10px 12px;
+  color: #ffb4a8;
+  background: rgba(220, 80, 60, 0.12);
+  border: 1px solid rgba(255, 130, 110, 0.4);
+  font: 12px/1.5 'DM Mono', monospace;
+}
+
 .admin-login h2,
 .admin-form h2 {
   font: 22px 'Playfair Display';
