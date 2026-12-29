@@ -228,7 +228,8 @@ const server = http.createServer(async (req, res) => {
 
       const now = Date.now();
       pruneAdminLoginAttempts(now);
-      const key = req.socket.remoteAddress || 'unknown';
+      const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+      const key = forwarded || req.socket.remoteAddress || 'unknown';
       const attempt = adminLoginAttempts.get(key);
       if (attempt && attempt.count >= MAX_ADMIN_ATTEMPTS) {
         throw apiError(429, 'Too many sign-in attempts. Try again in 15 minutes.');
@@ -366,9 +367,12 @@ const server = http.createServer(async (req, res) => {
 
     throw apiError(404, 'API endpoint not found.');
   } catch (err) {
-    const status = err.status || 500;
-    if (status >= 500) console.error(err);
-    sendJson(res, status, { error: status >= 500 ? 'Internal server error.' : err.message }, corsHeaders);
+    if (err.status) {
+      sendJson(res, err.status, { error: err.message }, corsHeaders);
+    } else {
+      console.error(err);
+      sendJson(res, 500, { error: 'Internal server error.' }, corsHeaders);
+    }
   }
 });
 
