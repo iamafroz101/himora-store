@@ -2,20 +2,15 @@ services:
   - type: web
     name: himora-store
     runtime: node
-    plan: starter
+    plan: free
     buildCommand: npm install && npm run build
     startCommand: npm run start
     healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION
         value: 26.15.1
-      - key: HIMORA_DB_PATH
-        value: /var/data/himora.db
+      # Set these two securely in Render Dashboard -> Environment (never commit real passwords).
       - key: HIMORA_ADMIN_USERNAME
         sync: false
       - key: HIMORA_ADMIN_PASSWORD
         sync: false
-    disk:
-      name: himora-data
-      mountPath: /var/data
-      sizeGB: 1
