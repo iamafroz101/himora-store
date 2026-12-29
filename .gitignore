@@ -8,9 +8,11 @@ pnpm-debug.log*
 lerna-debug.log*
 
 node_modules
+.vercel
 dist
 dist-ssr
 *.local
+.env
 data/
 
 # Editor directories and files
@@ -23,3 +25,4 @@ data/
 *.njsproj
 *.sln
 *.sw?
+.env*

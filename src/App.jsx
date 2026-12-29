@@ -298,9 +298,30 @@ export default function App() {
 
   const [cart, setCart] = useState([]);
 
+  const [delivery, setDelivery] = useState({
+    name: "",
+    phone: "",
+    email: "",
+    city: "",
+    address: "",
+    landmark: "",
+    instructions: "",
+    method: "standard"
+  });
+
+  const [placingOrder, setPlacingOrder] = useState(false);
+
   const [page, setPage] = useState("home");
 
   const [admin, setAdmin] = useState(false);
+
+  const [adminConfigured, setAdminConfigured] = useState(null);
+
+  const [adminServerUnavailable, setAdminServerUnavailable] = useState(false);
+
+  const [adminServerOutdated, setAdminServerOutdated] = useState(false);
+
+  const [username, setUsername] = useState("");
 
   const [password, setPassword] = useState("");
 
@@ -328,14 +349,34 @@ export default function App() {
       })
       .catch(() => {});
 
-    api("/admin/session")
-      .then((data) => {
-        if (active && data.authenticated) setAdmin(true);
-      })
-      .catch(() => {});
+    let adminSessionChecked = false;
+    const checkAdminSession = () => {
+      api("/admin/session")
+        .then((data) => {
+          if (!active) return;
+          adminSessionChecked = typeof data.configured === "boolean";
+          setAdminConfigured(adminSessionChecked ? data.configured : null);
+          setAdminServerUnavailable(false);
+          setAdminServerOutdated(!adminSessionChecked);
+          if (data.authenticated) setAdmin(true);
+        })
+        .catch(() => {
+          if (!active) return;
+          adminSessionChecked = false;
+          setAdminConfigured(null);
+          setAdminServerUnavailable(true);
+          setAdminServerOutdated(false);
+        });
+    };
+
+    checkAdminSession();
+    const adminSessionTimer = window.setInterval(() => {
+      if (!adminSessionChecked) checkAdminSession();
+    }, 3000);
 
     return () => {
       active = false;
+      window.clearInterval(adminSessionTimer);
     };
   }, []);
 
@@ -359,17 +400,13 @@ export default function App() {
     try {
       await api("/admin/login", {
         method: "POST",
-        body: JSON.stringify({ password })
+        body: JSON.stringify({ username, password })
       });
       setAdmin(true);
+      setUsername("");
       setPassword("");
     } catch (err) {
-      if (!dbConnected && password === "himora123") {
-        setAdmin(true);
-        setPassword("");
-      } else {
-        notify(err.message || "Incorrect password!");
-      }
+      notify(err.message || "Could not sign in.");
     }
   }
 
@@ -445,6 +482,51 @@ export default function App() {
     (sum, item) => sum + Number(item.price),
     0
   );
+
+  const deliveryFee = delivery.method === "express" ? 300 : (total >= 5000 ? 0 : 150);
+
+  async function placeOrder(event) {
+    event.preventDefault();
+    if (placingOrder || cart.length === 0) return;
+
+    setPlacingOrder(true);
+    const fullAddress = [
+      delivery.address.trim(),
+      delivery.landmark.trim() && `Landmark: ${delivery.landmark.trim()}`,
+      delivery.instructions.trim() && `Delivery instructions: ${delivery.instructions.trim()}`
+    ].filter(Boolean).join("\n");
+
+    try {
+      const data = await api("/orders", {
+        method: "POST",
+        body: JSON.stringify({
+          customer: {
+            name: delivery.name,
+            phone: delivery.phone,
+            email: delivery.email,
+            city: delivery.city,
+            address: fullAddress,
+            payment: "Cash on Delivery",
+            deliveryMethod: delivery.method
+          },
+          items: cart.map((item) => ({
+            productId: item.id,
+            qty: 1,
+            size: item.size || "M",
+            color: item.colors?.[0] || "Washed Black"
+          }))
+        })
+      });
+
+      setCart([]);
+      setDelivery({ name: "", phone: "", email: "", city: "", address: "", landmark: "", instructions: "", method: "standard" });
+      notify(`Order ${data.order.id} placed successfully!`);
+    } catch (err) {
+      notify(err.message || "Could not place your order. Please try again.");
+    } finally {
+      setPlacingOrder(false);
+    }
+  }
 
   return (
     <div className="website">
@@ -706,18 +788,37 @@ export default function App() {
               <h2>ADMIN LOGIN</h2>
 
               <input
-                type="password"
-                placeholder="Enter admin password"
-                value={password}
-                onChange={e => setPassword(e.target.value)}
+                type="text"
+                autoComplete="username"
+                placeholder="Admin username"
+                value={username}
+                onChange={e => setUsername(e.target.value)}
+                required
               />
 
-              <button type="submit">
+              <input
+                type="password"
+                autoComplete="current-password"
+                placeholder="Admin password"
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                required
+              />
+
+              <button type="submit" disabled={adminConfigured !== true}>
                 ENTER DASHBOARD ↗
               </button>
 
               <small>
-                Demo password: himora123
+                {adminConfigured === false
+                  ? "Admin access is not configured. Set server credentials in .env."
+                  : adminConfigured === null
+                    ? adminServerOutdated
+                      ? "Admin server needs an update. Stop it, then restart with npm run dev."
+                      : adminServerUnavailable
+                        ? "Can't reach the admin server. Start or restart the app with npm run dev."
+                        : "Checking server configuration…"
+                    : "Sign in with your configured administrator credentials."}
               </small>
 
             </form>
@@ -935,13 +1036,72 @@ export default function App() {
 
               ))}
 
-              <h2 className="total">
-                TOTAL: NPR {total.toLocaleString()}
-              </h2>
+              <form className="checkout-layout" onSubmit={placeOrder}>
+                <div className="delivery-form">
+                  <p className="eyebrow">DELIVERY DETAILS</p>
+                  <h2>Where should we send it?</h2>
+                  <div className="delivery-fields">
+                    <label>
+                      Full name *
+                      <input autoComplete="name" required value={delivery.name} onChange={(event) => setDelivery({ ...delivery, name: event.target.value })} />
+                    </label>
+                    <label>
+                      Phone number *
+                      <input autoComplete="tel" type="tel" inputMode="tel" pattern="[0-9+ -]{7,15}" required value={delivery.phone} onChange={(event) => setDelivery({ ...delivery, phone: event.target.value })} />
+                    </label>
+                    <label className="field-full">
+                      Email address *
+                      <input autoComplete="email" type="email" required value={delivery.email} onChange={(event) => setDelivery({ ...delivery, email: event.target.value })} />
+                    </label>
+                    <label className="field-full">
+                      City / municipality *
+                      <input autoComplete="address-level2" required value={delivery.city} onChange={(event) => setDelivery({ ...delivery, city: event.target.value })} />
+                    </label>
+                    <label className="field-full">
+                      Street, house number, ward *
+                      <textarea autoComplete="street-address" required rows="3" value={delivery.address} onChange={(event) => setDelivery({ ...delivery, address: event.target.value })} />
+                    </label>
+                    <label className="field-full">
+                      Nearby landmark
+                      <input placeholder="For example, near the main gate" value={delivery.landmark} onChange={(event) => setDelivery({ ...delivery, landmark: event.target.value })} />
+                    </label>
+                    <label className="field-full">
+                      Delivery instructions (optional)
+                      <textarea rows="2" placeholder="Anything the courier should know?" value={delivery.instructions} onChange={(event) => setDelivery({ ...delivery, instructions: event.target.value })} />
+                    </label>
+                  </div>
 
-              <p className="checkout-note">
-                Demo cart only. Payment gateway is not connected.
-              </p>
+                  <fieldset className="delivery-options">
+                    <legend>Choose delivery *</legend>
+                    <label className={delivery.method === "standard" ? "delivery-option selected" : "delivery-option"}>
+                      <input type="radio" name="deliveryMethod" value="standard" checked={delivery.method === "standard"} onChange={() => setDelivery({ ...delivery, method: "standard" })} />
+                      <span><strong>Standard delivery</strong><small>Usually arrives in 3–5 business days</small></span>
+                      <b>{total >= 5000 ? "FREE" : "NPR 150"}</b>
+                    </label>
+                    <label className={delivery.method === "express" ? "delivery-option selected" : "delivery-option"}>
+                      <input type="radio" name="deliveryMethod" value="express" checked={delivery.method === "express"} onChange={() => setDelivery({ ...delivery, method: "express" })} />
+                      <span><strong>Express delivery</strong><small>Usually arrives in 1–2 business days</small></span>
+                      <b>NPR 300</b>
+                    </label>
+                  </fieldset>
+                </div>
+
+                <aside className="order-summary">
+                  <p className="eyebrow">ORDER SUMMARY</p>
+                  <h2>Payment</h2>
+                  <label className="payment-choice">
+                    <input type="radio" checked readOnly />
+                    <span><strong>Cash on Delivery</strong><small>Pay your courier when your order arrives.</small></span>
+                  </label>
+                  <div className="summary-line"><span>Subtotal</span><strong>NPR {total.toLocaleString()}</strong></div>
+                  <div className="summary-line"><span>Delivery</span><strong>{deliveryFee === 0 ? "FREE" : `NPR ${deliveryFee.toLocaleString()}`}</strong></div>
+                  <div className="summary-total"><span>Total</span><strong>NPR {(total + deliveryFee).toLocaleString()}</strong></div>
+                  <button className="place-order" type="submit" disabled={placingOrder}>
+                    {placingOrder ? "PLACING ORDER…" : "PLACE ORDER"}
+                  </button>
+                  <p className="checkout-note">Your contact and address details are required so our courier can deliver your order.</p>
+                </aside>
+              </form>
 
             </>
 

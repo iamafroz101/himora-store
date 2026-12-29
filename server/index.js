@@ -29,10 +29,30 @@ import {
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const distDir = path.join(root, 'dist');
+
+function loadLocalEnv() {
+  const envFile = path.join(root, '.env');
+  if (!fs.existsSync(envFile)) return;
+
+  for (const line of fs.readFileSync(envFile, 'utf8').split(/\r?\n/)) {
+    const match = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
+    if (!match || process.env[match[1]]) continue;
+    process.env[match[1]] = match[2].replace(/^(['"])(.*)\1$/, '$2');
+  }
+}
+
+loadLocalEnv();
+
 const PORT = Number(process.env.PORT || 3001);
 const HOST = process.env.HOST || '0.0.0.0';
-const ADMIN_PASSWORD = process.env.HIMORA_ADMIN_PASSWORD || 'himora123';
-const ADMIN_TOKEN = crypto.createHmac('sha256', ADMIN_PASSWORD).update('himora-admin-session').digest('hex');
+const ADMIN_USERNAME = process.env.HIMORA_ADMIN_USERNAME || '';
+const ADMIN_PASSWORD = process.env.HIMORA_ADMIN_PASSWORD || '';
+const MIN_ADMIN_PASSWORD_LENGTH = 8;
+const ADMIN_SESSION_MS = 8 * 60 * 60 * 1000;
+const adminSessions = new Map();
+const adminLoginAttempts = new Map();
+const MAX_ADMIN_ATTEMPTS = 5;
+const ADMIN_LOCKOUT_MS = 15 * 60 * 1000;
 
 initDb();
 
@@ -79,9 +99,9 @@ function clearCookie(req) {
   return `himora_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
 }
 
-function adminCookie(req) {
+function adminCookie(token, req) {
   const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
-  return `himora_admin=${ADMIN_TOKEN}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${7 * 86400}${secure}`;
+  return `himora_admin=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${ADMIN_SESSION_MS / 1000}${secure}`;
 }
 
 function clearAdminCookie(req) {
@@ -92,9 +112,25 @@ function clearAdminCookie(req) {
 function isAdminRequest(req) {
   const cookies = getCookies(req);
   const provided = cookies.himora_admin || '';
-  const a = Buffer.from(provided);
-  const b = Buffer.from(ADMIN_TOKEN);
+  const expiresAt = adminSessions.get(provided);
+  if (!expiresAt) return false;
+  if (expiresAt <= Date.now()) {
+    adminSessions.delete(provided);
+    return false;
+  }
+  return true;
+}
+
+function safeEqual(left, right) {
+  const a = Buffer.from(left);
+  const b = Buffer.from(right);
   return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function pruneAdminLoginAttempts(now = Date.now()) {
+  for (const [key, attempt] of adminLoginAttempts) {
+    if (attempt.resetAt <= now) adminLoginAttempts.delete(key);
+  }
 }
 
 function readBody(req) {
@@ -186,21 +222,49 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/admin/login' && req.method === 'POST') {
-      const password = String(body.password || '');
-      const a = Buffer.from(password);
-      const b = Buffer.from(ADMIN_PASSWORD);
-      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-        throw apiError(401, 'Incorrect admin password.');
+      if (!ADMIN_USERNAME || ADMIN_PASSWORD.length < MIN_ADMIN_PASSWORD_LENGTH) {
+        throw apiError(503, `Admin login is not configured. Set HIMORA_ADMIN_USERNAME and a password of at least ${MIN_ADMIN_PASSWORD_LENGTH} characters on the server.`);
       }
-      return sendJson(res, 200, { ok: true }, { ...corsHeaders, 'Set-Cookie': adminCookie(req) });
+
+      const now = Date.now();
+      pruneAdminLoginAttempts(now);
+      const key = req.socket.remoteAddress || 'unknown';
+      const attempt = adminLoginAttempts.get(key);
+      if (attempt && attempt.count >= MAX_ADMIN_ATTEMPTS) {
+        throw apiError(429, 'Too many sign-in attempts. Try again in 15 minutes.');
+      }
+
+      const username = String(body.username || '');
+      const password = String(body.password || '');
+      const credentialsInRange = username.length <= 128 && password.length <= 1024;
+      const usernameMatches = safeEqual(credentialsInRange ? username : '', ADMIN_USERNAME);
+      const passwordMatches = safeEqual(credentialsInRange ? password : '', ADMIN_PASSWORD);
+      if (!credentialsInRange || !usernameMatches || !passwordMatches) {
+        const nextCount = (attempt?.count || 0) + 1;
+        adminLoginAttempts.set(key, { count: nextCount, resetAt: now + ADMIN_LOCKOUT_MS });
+        throw apiError(401, 'Incorrect admin username or password.');
+      }
+
+      adminLoginAttempts.delete(key);
+      for (const [token, expiresAt] of adminSessions) {
+        if (expiresAt <= now) adminSessions.delete(token);
+      }
+      const sessionToken = crypto.randomBytes(32).toString('hex');
+      adminSessions.set(sessionToken, now + ADMIN_SESSION_MS);
+      return sendJson(res, 200, { ok: true }, { ...corsHeaders, 'Set-Cookie': adminCookie(sessionToken, req) });
     }
 
     if (pathname === '/api/admin/logout' && req.method === 'POST') {
+      const sessionToken = getCookies(req).himora_admin;
+      if (sessionToken) adminSessions.delete(sessionToken);
       return sendJson(res, 200, { ok: true }, { ...corsHeaders, 'Set-Cookie': clearAdminCookie(req) });
     }
 
     if (pathname === '/api/admin/session' && req.method === 'GET') {
-      return sendJson(res, 200, { authenticated: isAdminRequest(req) }, corsHeaders);
+      return sendJson(res, 200, {
+        authenticated: isAdminRequest(req),
+        configured: Boolean(ADMIN_USERNAME && ADMIN_PASSWORD.length >= MIN_ADMIN_PASSWORD_LENGTH)
+      }, corsHeaders);
     }
 
     if (pathname === '/api/products' && req.method === 'GET') {

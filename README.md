@@ -15,6 +15,12 @@ npm run dev
 - the database/API server on `http://localhost:3001`
 - Vite on `http://localhost:5173` (proxies `/api` to the server)
 
+### Admin access setup
+
+Admin sign-in is disabled until private credentials are configured. Copy `.env.example` to `.env`, then set `HIMORA_ADMIN_USERNAME` and `HIMORA_ADMIN_PASSWORD`. Passwords must be at least 8 characters; for better security use a unique password of 16 or more characters (for example, generate one with `openssl rand -hex 24`). Keep `.env` private and never commit or share it. Restart the server after changing credentials. In production, set these as server environment variables instead of uploading a `.env` file.
+
+Admin sessions use an HTTP-only cookie and expire after 8 hours. Failed sign-in attempts are temporarily rate-limited.
+
 The SQLite database file is created automatically at `data/himora.db` and seeded with the 11 HIMORA products on first run. `data/` is gitignored so customer data is never committed.
 
 ### Production / single-server mode

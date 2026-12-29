@@ -74,6 +74,8 @@ export function initDb() {
       city TEXT NOT NULL,
       address TEXT NOT NULL,
       payment_method TEXT NOT NULL,
+      delivery_method TEXT NOT NULL DEFAULT 'standard',
+      delivery_fee INTEGER NOT NULL DEFAULT 0,
       total INTEGER NOT NULL,
       status TEXT NOT NULL DEFAULT 'received',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -107,6 +109,16 @@ export function initDb() {
   })) {
     if (!columns.has(column)) {
       db.exec(`ALTER TABLE products ADD COLUMN ${column} ${definition}`);
+    }
+  }
+
+  const orderColumns = new Set(db.prepare('PRAGMA table_info(orders)').all().map(c => c.name));
+  for (const [column, definition] of Object.entries({
+    delivery_method: "TEXT NOT NULL DEFAULT 'standard'",
+    delivery_fee: 'INTEGER NOT NULL DEFAULT 0'
+  })) {
+    if (!orderColumns.has(column)) {
+      db.exec(`ALTER TABLE orders ADD COLUMN ${column} ${definition}`);
     }
   }
 
@@ -404,7 +416,9 @@ export function listOrders(userId) {
       email: row.email,
       city: row.city,
       address: row.address,
-      payment: row.payment_method
+      payment: row.payment_method,
+      deliveryMethod: row.delivery_method,
+      deliveryFee: row.delivery_fee
     },
     items: items.all(row.id).map((item) => ({
       productId: item.product_id,
@@ -422,7 +436,7 @@ export function listOrders(userId) {
 
 export function createOrder({ user, customer, items }) {
   if (!Array.isArray(items) || items.length === 0) throw apiError(400, 'Your bag is empty.');
-  const fields = ['name', 'phone', 'city', 'address', 'payment'];
+  const fields = ['name', 'phone', 'email', 'city', 'address', 'payment', 'deliveryMethod'];
   for (const field of fields) {
     if (typeof customer?.[field] !== 'string' || !customer[field].trim()) {
       throw apiError(400, `Missing required field: ${field}.`);
@@ -434,6 +448,9 @@ export function createOrder({ user, customer, items }) {
   }
   if (!['Cash on Delivery', 'eSewa (not yet connected)', 'Khalti (not yet connected)'].includes(customer.payment)) {
     throw apiError(400, 'Invalid payment method.');
+  }
+  if (!['standard', 'express'].includes(customer.deliveryMethod)) {
+    throw apiError(400, 'Invalid delivery method.');
   }
 
   // Merge duplicate product+size+color lines and validate against the database.
@@ -450,7 +467,9 @@ export function createOrder({ user, customer, items }) {
   }
 
   const lines = [...merged.values()];
-  const total = lines.reduce((sum, line) => sum + line.product.price * line.qty, 0);
+  const subtotal = lines.reduce((sum, line) => sum + line.product.price * line.qty, 0);
+  const deliveryFee = customer.deliveryMethod === 'express' ? 300 : (subtotal >= 5000 ? 0 : 150);
+  const total = subtotal + deliveryFee;
   const stockByProduct = new Map();
   for (const line of lines) {
     stockByProduct.set(line.product.id, (stockByProduct.get(line.product.id) || 0) + line.qty);
@@ -464,7 +483,9 @@ export function createOrder({ user, customer, items }) {
       email: customer.email ? customer.email.trim().toLowerCase() : null,
       city: customer.city.trim(),
       address: customer.address.trim(),
-      payment: customer.payment
+      payment: customer.payment,
+      deliveryMethod: customer.deliveryMethod,
+      deliveryFee
     },
     items: lines.map((line) => ({
       productId: line.product.id,
@@ -481,8 +502,8 @@ export function createOrder({ user, customer, items }) {
   db.exec('BEGIN IMMEDIATE');
   try {
     db.prepare(`
-      INSERT INTO orders (id, user_id, customer_name, phone, email, city, address, payment_method, total)
-      VALUES (@id, @userId, @name, @phone, @email, @city, @address, @payment, @total)
+      INSERT INTO orders (id, user_id, customer_name, phone, email, city, address, payment_method, delivery_method, delivery_fee, total)
+      VALUES (@id, @userId, @name, @phone, @email, @city, @address, @payment, @deliveryMethod, @deliveryFee, @total)
     `).run({
       id: order.id,
       userId: user?.id || null,
@@ -492,6 +513,8 @@ export function createOrder({ user, customer, items }) {
       city: order.customer.city,
       address: order.customer.address,
       payment: order.customer.payment,
+      deliveryMethod: order.customer.deliveryMethod,
+      deliveryFee: order.customer.deliveryFee,
       total
     });
 
