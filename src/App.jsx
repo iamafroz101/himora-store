@@ -90,6 +90,89 @@ const initialProducts = [
 
 /* 3D CLOTHING MODEL */
 
+const SIZES = ["S", "M", "L", "XL", "XXL"];
+
+const ORDER_STATUS_LABELS = {
+  received: "New order",
+  confirmed: "Confirmed",
+  shipped: "Shipped",
+  delivered: "Delivered",
+  cancelled: "Cancelled"
+};
+
+function stockOf(product) {
+  const n = Number(product?.stock);
+  return Number.isFinite(n) ? Math.max(0, n) : 99;
+}
+
+function StockRow({ product, onSave, onQuickAdjust, onDelete, disabled }) {
+  const [stock, setStock] = useState(String(stockOf(product)));
+  const [price, setPrice] = useState(String(product.price));
+  const [saving, setSaving] = useState(false);
+  const currentStock = stockOf(product);
+  const dirty = Number(stock) !== currentStock || Number(price) !== Number(product.price);
+
+  async function handleSave(event) {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    await onSave(product, stock, price);
+    setSaving(false);
+  }
+
+  return (
+    <div className={`stock-row ${currentStock === 0 ? "is-out" : currentStock <= 5 ? "is-low" : ""}`}>
+      <div className="stock-product-info">
+        {product.images?.[0] ? (
+          <img src={product.images[0]} alt={product.name} />
+        ) : (
+          <div className="stock-swatch" style={{ background: product.color, borderColor: product.accent }} />
+        )}
+        <div>
+          <strong>{product.name}</strong>
+          <small>{product.category} · #{product.id}</small>
+          <span className={`stock-pill ${currentStock === 0 ? "out" : currentStock <= 5 ? "low" : "ok"}`}>
+            {currentStock === 0 ? "OUT OF STOCK" : currentStock <= 5 ? `LOW: ${currentStock} LEFT` : `${currentStock} IN STOCK`}
+          </span>
+        </div>
+      </div>
+
+      <form className="stock-controls" onSubmit={handleSave}>
+        <label>
+          Stock
+          <div className="stock-qty-stepper">
+            <button type="button" disabled={disabled || currentStock <= 0} onClick={() => onQuickAdjust(product, -1)} title="Remove 1 from stock">−</button>
+            <input
+              type="number"
+              min="0"
+              max="100000"
+              step="1"
+              value={stock}
+              onChange={e => setStock(e.target.value)}
+            />
+            <button type="button" disabled={disabled} onClick={() => onQuickAdjust(product, 1)} title="Add 1 to stock">+</button>
+          </div>
+        </label>
+        <label>
+          Price NPR
+          <input type="number" min="1" step="1" value={price} onChange={e => setPrice(e.target.value)} />
+        </label>
+        <div className="stock-actions">
+          <button type="button" className="restock-btn" disabled={disabled} onClick={() => onQuickAdjust(product, 10)}>
+            +10 RESTOCK
+          </button>
+          <button type="submit" className="save-stock-btn" disabled={disabled || saving || !dirty || stock === "" || Number(stock) < 0 || Number(price) <= 0}>
+            {saving ? "SAVING…" : "SAVE"}
+          </button>
+          <button type="button" className="delete-stock-btn" disabled={disabled} onClick={() => onDelete(product.id)}>
+            DELETE
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 function HoodieModel({ color, accent }) {
   return (
     <Float
@@ -343,12 +426,33 @@ export default function App() {
 
   const [form, setForm] = useState({
     name: "",
-    category: "HOODIES",
+    category: "T-Shirts",
     price: "",
+    stock: "20",
+    tag: "NEW ARRIVAL",
+    colorsText: "Washed Black",
     color: "#242323",
     accent: "#c5a36a",
     description: ""
   });
+
+  const [selectedSizes, setSelectedSizes] = useState({});
+
+  const [adminTab, setAdminTab] = useState("stock");
+
+  const [adminOrders, setAdminOrders] = useState([]);
+
+  const [adminOrdersLoading, setAdminOrdersLoading] = useState(false);
+
+  const [adminOrdersError, setAdminOrdersError] = useState("");
+
+  const [stockFilter, setStockFilter] = useState("all");
+
+  const [stockSearch, setStockSearch] = useState("");
+
+  const [stockActionLoading, setStockActionLoading] = useState(false);
+
+  const [orderSuccess, setOrderSuccess] = useState(null);
 
   const [photoFiles, setPhotoFiles] = useState([]);
 
@@ -398,14 +502,125 @@ export default function App() {
     localStorage.setItem("himora-products", JSON.stringify(products));
   }, [products]);
 
+  useEffect(() => {
+    if (!admin || page !== "admin") return;
+    refreshAdminOrders();
+    const timer = window.setInterval(() => {
+      refreshAdminOrders(true);
+      refreshProducts();
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [admin, page]);
+
   function notify(text) {
     setMessage(text);
     setTimeout(() => setMessage(""), 2500);
   }
 
-  function addToCart(product) {
-    setCart([...cart, product]);
-    notify("Product added to your bag!");
+  async function refreshProducts() {
+    try {
+      const data = await api("/products");
+      if (Array.isArray(data.products) && data.products.length) {
+        setProducts(data.products);
+        setDbConnected(true);
+        return data.products;
+      }
+    } catch {}
+    return null;
+  }
+
+  async function refreshAdminOrders(silent = false) {
+    if (!silent) setAdminOrdersLoading(true);
+    setAdminOrdersError("");
+    try {
+      const data = await api("/admin/orders");
+      setAdminOrders(Array.isArray(data.orders) ? data.orders : []);
+    } catch (err) {
+      if (!silent) setAdminOrdersError(err.message || "Could not load orders.");
+    } finally {
+      if (!silent) setAdminOrdersLoading(false);
+    }
+  }
+
+  function cartQuantityFor(productId, excludeIndex = -1) {
+    return cart.reduce((sum, item, idx) => (idx === excludeIndex || item.productId !== productId ? sum : sum + item.qty), 0);
+  }
+
+  function addToCart(product, size) {
+    const available = stockOf(product);
+    if (available <= 0) {
+      notify(`${product.name} is currently sold out.`);
+      return;
+    }
+
+    const chosenSize = size || selectedSizes[product.id] || "M";
+    const chosenColor = product.colors?.[0] || "Washed Black";
+
+    if (cartQuantityFor(product.id) >= available) {
+      notify(`Only ${available} units of ${product.name} are in stock.`);
+      return;
+    }
+
+    const key = `${product.id}-${chosenSize}-${chosenColor}`;
+    const existing = cart.find(item => item.key === key);
+
+    if (existing) {
+      setCart(cart.map(item => (item.key === key ? { ...item, qty: item.qty + 1 } : item)));
+    } else {
+      setCart([
+        ...cart,
+        {
+          key,
+          productId: product.id,
+          name: product.name,
+          price: Number(product.price),
+          size: chosenSize,
+          color: chosenColor,
+          image: product.images?.[0] || "",
+          qty: 1
+        }
+      ]);
+    }
+
+    notify(`${product.name} (${chosenSize}) added to your bag!`);
+  }
+
+  function changeCartQty(index, delta) {
+    const line = cart[index];
+    if (!line) return;
+    const liveProduct = products.find(p => p.id === line.productId);
+    const available = liveProduct ? stockOf(liveProduct) : 99;
+    const nextQty = line.qty + delta;
+
+    if (nextQty < 1) {
+      setCart(cart.filter((_, i) => i !== index));
+      return;
+    }
+    if (nextQty > available) {
+      notify(`Only ${available} units of ${line.name} are in stock.`);
+      return;
+    }
+    if (delta > 0 && cartQuantityFor(line.productId) >= available) {
+      notify(`Only ${available} units of ${line.name} are in stock.`);
+      return;
+    }
+    setCart(cart.map((item, i) => (i === index ? { ...item, qty: nextQty } : item)));
+  }
+
+  function changeCartSize(index, nextSize) {
+    const line = cart[index];
+    if (!line || line.size === nextSize) return;
+    const newKey = `${line.productId}-${nextSize}-${line.color}`;
+    const mergeTarget = cart.findIndex((item, i) => i !== index && item.key === newKey);
+
+    if (mergeTarget !== -1) {
+      const nextCart = cart
+        .map((item, i) => (i === mergeTarget ? { ...item, qty: item.qty + line.qty } : item))
+        .filter((_, i) => i !== index);
+      setCart(nextCart);
+    } else {
+      setCart(cart.map((item, i) => (i === index ? { ...item, size: nextSize, key: newKey } : item)));
+    }
   }
 
   async function login(e) {
@@ -420,6 +635,9 @@ export default function App() {
       setAdmin(true);
       setUsername("");
       setPassword("");
+      setAdminTab("stock");
+      refreshProducts();
+      refreshAdminOrders();
     } catch (err) {
       setAdminError(err.message || "Could not sign in.");
       notify(err.message || "Could not sign in.");
@@ -428,6 +646,7 @@ export default function App() {
 
   function logoutAdmin() {
     setAdmin(false);
+    setAdminOrders([]);
     api("/admin/logout", { method: "POST" }).catch(() => {});
   }
 
@@ -438,11 +657,21 @@ export default function App() {
 
     try {
       const images = await Promise.all(photoFiles.map(fileToDataUrl));
+      const cleanColors = String(form.colorsText || "")
+        .split(",")
+        .map(c => c.trim())
+        .filter(Boolean);
 
       const payload = {
-        ...form,
+        name: form.name,
+        category: form.category,
         price: Number(form.price),
-        tag: "NEW ARRIVAL",
+        stock: Number(form.stock || 0),
+        tag: form.tag || "NEW ARRIVAL",
+        colors: cleanColors.length ? cleanColors : ["Washed Black"],
+        color: form.color,
+        accent: form.accent,
+        description: form.description,
         images
       };
 
@@ -462,16 +691,20 @@ export default function App() {
       setSelected(newProduct);
       setForm({
         name: "",
-        category: "HOODIES",
+        category: "T-Shirts",
         price: "",
+        stock: "20",
+        tag: "NEW ARRIVAL",
+        colorsText: "Washed Black",
         color: "#242323",
         accent: "#c5a36a",
         description: ""
       });
       setPhotoFiles([]);
       notify("New HIMORA product added!");
+      setAdminTab("stock");
     } catch (err) {
-      notify(err.message || "Could not save the photos. Try fewer or smaller images.");
+      notify(err.message || "Could not save the product. Try fewer or smaller images.");
     }
   }
 
@@ -494,18 +727,97 @@ export default function App() {
     }
   }
 
+  function applyUpdatedProduct(updated) {
+    if (!updated) return;
+    setProducts(current => current.map(p => (p.id === updated.id ? updated : p)));
+  }
+
+  async function saveProductStock(product, stockValue, priceValue) {
+    const nextStock = Number(stockValue);
+    const nextPrice = Number(priceValue);
+    if (!Number.isInteger(nextStock) || nextStock < 0) {
+      notify("Stock must be a non-negative whole number.");
+      return;
+    }
+    if (!Number.isFinite(nextPrice) || nextPrice <= 0) {
+      notify("Price must be greater than zero.");
+      return;
+    }
+
+    setStockActionLoading(true);
+    try {
+      if (dbConnected) {
+        const data = await api(`/products/${product.id}`, {
+          method: "PUT",
+          body: JSON.stringify({ stock: nextStock, price: Math.round(nextPrice) })
+        });
+        applyUpdatedProduct(data.product);
+      } else {
+        applyUpdatedProduct({ ...product, stock: nextStock, price: Math.round(nextPrice) });
+      }
+      notify(`Updated "${product.name}" — ${nextStock} in stock.`);
+    } catch (err) {
+      notify(err.message || "Could not update stock.");
+    } finally {
+      setStockActionLoading(false);
+    }
+  }
+
+  async function quickAdjustStock(product, delta) {
+    const nextStock = Math.max(0, stockOf(product) + delta);
+    await saveProductStock(product, nextStock, product.price);
+  }
+
+  async function changeOrderStatus(orderId, status) {
+    try {
+      const data = await api(`/admin/orders/${encodeURIComponent(orderId)}`, {
+        method: "PUT",
+        body: JSON.stringify({ status })
+      });
+      setAdminOrders(current => current.map(o => (o.id === orderId ? data.order : o)));
+      await refreshProducts();
+      notify(
+        status === "cancelled"
+          ? `Order ${orderId} cancelled — stock returned to inventory.`
+          : `Order ${orderId} marked as ${ORDER_STATUS_LABELS[status] || status}.`
+      );
+    } catch (err) {
+      notify(err.message || "Could not update order status.");
+    }
+  }
+
+  const cartCount = cart.reduce((sum, item) => sum + item.qty, 0);
+
   const total = cart.reduce(
-    (sum, item) => sum + Number(item.price),
+    (sum, item) => sum + Number(item.price) * item.qty,
     0
   );
 
   const deliveryFee = delivery.method === "express" ? 300 : (total >= 5000 ? 0 : 150);
+
+  const lowStockProducts = products.filter(p => stockOf(p) > 0 && stockOf(p) <= 5);
+  const outOfStockProducts = products.filter(p => stockOf(p) <= 0);
+  const totalStockUnits = products.reduce((sum, p) => sum + stockOf(p), 0);
+  const newOrders = adminOrders.filter(o => o.status === "received");
+  const activeOrders = adminOrders.filter(o => o.status !== "cancelled");
+  const activeRevenue = activeOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
+
+  const filteredInventory = products.filter(p => {
+    if (stockFilter === "low" && !(stockOf(p) > 0 && stockOf(p) <= 5)) return false;
+    if (stockFilter === "out" && stockOf(p) > 0) return false;
+    if (stockSearch.trim()) {
+      const q = stockSearch.trim().toLowerCase();
+      return p.name.toLowerCase().includes(q) || String(p.category).toLowerCase().includes(q);
+    }
+    return true;
+  });
 
   async function placeOrder(event) {
     event.preventDefault();
     if (placingOrder || cart.length === 0) return;
 
     setPlacingOrder(true);
+    setOrderSuccess(null);
     const fullAddress = [
       delivery.address.trim(),
       delivery.landmark.trim() && `Landmark: ${delivery.landmark.trim()}`,
@@ -526,18 +838,21 @@ export default function App() {
             deliveryMethod: delivery.method
           },
           items: cart.map((item) => ({
-            productId: item.id,
-            qty: 1,
-            size: item.size || "M",
-            color: item.colors?.[0] || "Washed Black"
+            productId: item.productId,
+            qty: item.qty,
+            size: item.size,
+            color: item.color
           }))
         })
       });
 
       setCart([]);
       setDelivery({ name: "", phone: "", email: "", city: "", address: "", landmark: "", instructions: "", method: "standard" });
+      await refreshProducts();
+      setOrderSuccess({ id: data.order.id, total: data.order.total });
       notify(`Order ${data.order.id} placed successfully!`);
     } catch (err) {
+      await refreshProducts();
       notify(err.message || "Could not place your order. Please try again.");
     } finally {
       setPlacingOrder(false);
@@ -585,8 +900,8 @@ export default function App() {
             ADMIN
           </button>
 
-          <button onClick={() => setPage("cart")}>
-            BAG ({cart.length})
+          <button onClick={() => { setOrderSuccess(null); setPage("cart"); }}>
+            BAG ({cartCount})
           </button>
 
         </div>
@@ -676,10 +991,16 @@ export default function App() {
 
             <div className="products-grid">
 
-              {products.map(product => (
+              {products.map(product => {
+                const stockCount = stockOf(product);
+                const soldOut = stockCount <= 0;
+                const chosenSize = selectedSizes[product.id] || "M";
+                const inBagQty = cartQuantityFor(product.id);
+
+                return (
 
                 <article
-                  className="product-card"
+                  className={`product-card ${soldOut ? "sold-out" : ""}`}
                   key={product.id}
                 >
 
@@ -707,12 +1028,16 @@ export default function App() {
                     )}
 
                     <span className="product-tag">
-                      {product.tag}
+                      {soldOut ? "SOLD OUT" : product.tag}
                     </span>
 
-                    <span className="view-label">
-                      VIEW IN 3D ↗
-                    </span>
+                    {soldOut ? (
+                      <span className="soldout-overlay">SOLD OUT</span>
+                    ) : (
+                      <span className="view-label">
+                        VIEW IN 3D ↗
+                      </span>
+                    )}
 
                   </div>
 
@@ -729,20 +1054,44 @@ export default function App() {
 
                   </div>
 
+                  <div className={`stock-indicator ${soldOut ? "out" : stockCount <= 5 ? "low" : "in"}`}>
+                    {soldOut ? "Out of stock" : stockCount <= 5 ? `Hurry — only ${stockCount} left` : `In stock (${stockCount} available)`}
+                  </div>
+
                   <p className="product-description">
                     {product.description}
                   </p>
 
+                  <div className="size-picker" aria-label={`Choose size for ${product.name}`}>
+                    {SIZES.map(size => (
+                      <button
+                        type="button"
+                        key={size}
+                        className={chosenSize === size ? "active" : ""}
+                        onClick={() => setSelectedSizes(s => ({ ...s, [product.id]: size }))}
+                        disabled={soldOut}
+                      >
+                        {size}
+                      </button>
+                    ))}
+                  </div>
+
                   <button
                     className="add-button"
                     onClick={() => addToCart(product)}
+                    disabled={soldOut || inBagQty >= stockCount}
                   >
-                    ADD TO BAG <span>＋</span>
+                    {soldOut
+                      ? "OUT OF STOCK"
+                      : inBagQty >= stockCount
+                        ? `MAX IN BAG (${inBagQty})`
+                        : <>ADD TO BAG <span>＋</span></>}
                   </button>
 
                 </article>
 
-              ))}
+                );
+              })}
 
             </div>
 
@@ -847,155 +1196,361 @@ export default function App() {
 
           ) : (
 
-            <div className="admin-dashboard">
+            <div className="admin-dashboard admin-studio">
 
-              <form
-                className="admin-form"
-                onSubmit={addProduct}
-              >
+              <div className="admin-stats">
+                <div className="stat-card">
+                  <small>TOTAL STOCK UNITS</small>
+                  <strong>{totalStockUnits}</strong>
+                  <span>Across {products.length} products</span>
+                </div>
+                <div className="stat-card">
+                  <small>LOW / OUT OF STOCK</small>
+                  <strong>{lowStockProducts.length + outOfStockProducts.length}</strong>
+                  <span>{outOfStockProducts.length} sold out · {lowStockProducts.length} low (≤5)</span>
+                </div>
+                <div className="stat-card">
+                  <small>NEW ORDERS</small>
+                  <strong>{newOrders.length}</strong>
+                  <span>{adminOrders.length} total orders received</span>
+                </div>
+                <div className="stat-card">
+                  <small>ORDER VALUE (ACTIVE)</small>
+                  <strong>NPR {activeRevenue.toLocaleString()}</strong>
+                  <span>Excludes cancelled orders</span>
+                </div>
+              </div>
 
-                <h2>ADD NEW PRODUCT</h2>
-
-                <label>PRODUCT NAME</label>
-
-                <input
-                  required
-                  placeholder="Enter product name"
-                  value={form.name}
-                  onChange={e =>
-                    setForm({
-                      ...form,
-                      name: e.target.value
-                    })
-                  }
-                />
-
-                <label>CATEGORY</label>
-
-                <select
-                  value={form.category}
-                  onChange={e =>
-                    setForm({
-                      ...form,
-                      category: e.target.value
-                    })
-                  }
+              <div className="admin-tabs">
+                <button
+                  type="button"
+                  className={adminTab === "stock" ? "active" : ""}
+                  onClick={() => setAdminTab("stock")}
                 >
-                  <option>HOODIES</option>
-                  <option>T-SHIRTS</option>
-                  <option>JACKETS</option>
-                  <option>ACCESSORIES</option>
-                </select>
-
-                <label>PRICE NPR</label>
-
-                <input
-                  required
-                  type="number"
-                  min="1"
-                  placeholder="Price"
-                  value={form.price}
-                  onChange={e =>
-                    setForm({
-                      ...form,
-                      price: e.target.value
-                    })
-                  }
-                />
-
-                <label>FABRIC COLOR</label>
-
-                <input
-                  type="color"
-                  value={form.color}
-                  onChange={e =>
-                    setForm({
-                      ...form,
-                      color: e.target.value
-                    })
-                  }
-                />
-
-                <label>PRINT COLOR</label>
-
-                <input
-                  type="color"
-                  value={form.accent}
-                  onChange={e =>
-                    setForm({
-                      ...form,
-                      accent: e.target.value
-                    })
-                  }
-                />
-
-                <label>DESCRIPTION</label>
-
-                <textarea
-                  placeholder="Product description"
-                  value={form.description}
-                  onChange={e =>
-                    setForm({
-                      ...form,
-                      description: e.target.value
-                    })
-                  }
-                />
-
-                <label>PRODUCT PHOTOS — SELECT IN ROTATION ORDER</label>
-                <input
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  onChange={(e) =>
-                    setPhotoFiles(Array.from(e.target.files || []).slice(0, 8))
-                  }
-                />
-                <small>Select up to 8 photos. Multiple angles create a rotating photo view.</small>
-
-                <button type="submit">
-                  ADD PRODUCT +
+                  STOCK & INVENTORY
                 </button>
+                <button
+                  type="button"
+                  className={adminTab === "orders" ? "active" : ""}
+                  onClick={() => setAdminTab("orders")}
+                >
+                  ORDERS {newOrders.length > 0 && <span className="tab-badge">{newOrders.length}</span>}
+                </button>
+                <button
+                  type="button"
+                  className={adminTab === "add" ? "active" : ""}
+                  onClick={() => setAdminTab("add")}
+                >
+                  + ADD PRODUCT
+                </button>
+                <button
+                  type="button"
+                  className="refresh-admin"
+                  onClick={() => {
+                    refreshProducts();
+                    refreshAdminOrders();
+                    notify("Inventory and orders refreshed.");
+                  }}
+                >
+                  ↻ REFRESH
+                </button>
+              </div>
 
-              </form>
-
-              <div className="inventory">
-
-                <h2>
-                  PRODUCT INVENTORY
-                </h2>
-
-                {products.map(product => (
-
-                  <div
-                    className="inventory-item"
-                    key={product.id}
-                  >
-
-                    <div>
-                      <strong>{product.name}</strong>
-                      <small>
-                        NPR {Number(product.price).toLocaleString()}
-                      </small>
+              {adminTab === "stock" && (
+                <div className="stock-panel">
+                  <div className="stock-toolbar">
+                    <input
+                      type="search"
+                      placeholder="Search product name or category…"
+                      value={stockSearch}
+                      onChange={e => setStockSearch(e.target.value)}
+                    />
+                    <div className="stock-filter-buttons">
+                      <button type="button" className={stockFilter === "all" ? "active" : ""} onClick={() => setStockFilter("all")}>
+                        ALL ({products.length})
+                      </button>
+                      <button type="button" className={stockFilter === "low" ? "active" : ""} onClick={() => setStockFilter("low")}>
+                        LOW ({lowStockProducts.length})
+                      </button>
+                      <button type="button" className={stockFilter === "out" ? "active" : ""} onClick={() => setStockFilter("out")}>
+                        SOLD OUT ({outOfStockProducts.length})
+                      </button>
                     </div>
-
-                    <button
-                      onClick={() => deleteProduct(product.id)}
-                    >
-                      DELETE
-                    </button>
-
                   </div>
 
-                ))}
+                  <p className="stock-help">
+                    Stock decreases automatically when an order is placed and returns to inventory if you cancel the order. Customers can never buy more than the stock shown here.
+                  </p>
 
-              </div>
+                  <div className="stock-list">
+                    {filteredInventory.length === 0 && (
+                      <p className="empty-admin-state">No products match this filter.</p>
+                    )}
+                    {filteredInventory.map(product => (
+                      <StockRow
+                        key={`${product.id}-${stockOf(product)}-${product.price}`}
+                        product={product}
+                        disabled={stockActionLoading}
+                        onSave={saveProductStock}
+                        onQuickAdjust={quickAdjustStock}
+                        onDelete={deleteProduct}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {adminTab === "orders" && (
+                <div className="orders-panel">
+                  <div className="orders-header">
+                    <div>
+                      <h2>CUSTOMER ORDERS</h2>
+                      <p>Updates automatically every 15 seconds. Cash on Delivery orders.</p>
+                    </div>
+                    <button type="button" onClick={() => refreshAdminOrders()} disabled={adminOrdersLoading}>
+                      {adminOrdersLoading ? "LOADING…" : "↻ REFRESH ORDERS"}
+                    </button>
+                  </div>
+
+                  {adminOrdersError && <p className="admin-error" role="alert">{adminOrdersError}</p>}
+
+                  {adminOrders.length === 0 && !adminOrdersLoading ? (
+                    <div className="empty-admin-state">
+                      <strong>No orders yet.</strong>
+                      <p>When a customer places an order on the website, it will appear here with their delivery details.</p>
+                    </div>
+                  ) : (
+                    <div className="orders-list">
+                      {adminOrders.map(order => (
+                        <div className={`order-card status-${order.status}`} key={order.id}>
+                          <div className="order-card-top">
+                            <div>
+                              <strong>{order.id}</strong>
+                              <small>
+                                {order.date ? new Date(order.date.replace(" ", "T") + "Z").toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : ""}
+                              </small>
+                            </div>
+                            <span className={`order-status-badge status-${order.status}`}>
+                              {ORDER_STATUS_LABELS[order.status] || order.status}
+                            </span>
+                          </div>
+
+                          <div className="order-card-body">
+                            <div className="order-customer">
+                              <p><b>Customer:</b> {order.customer.name}</p>
+                              <p>
+                                <b>Phone:</b> <a href={`tel:${order.customer.phone}`}>{order.customer.phone}</a>
+                              </p>
+                              {order.customer.email && <p><b>Email:</b> {order.customer.email}</p>}
+                              <p><b>City:</b> {order.customer.city}</p>
+                              <p className="order-address"><b>Address:</b> {order.customer.address}</p>
+                              <p><b>Delivery:</b> {order.customer.deliveryMethod === "express" ? "Express" : "Standard"} · <b>Payment:</b> {order.customer.payment}</p>
+                            </div>
+
+                            <div className="order-items">
+                              {order.items.map((item, idx) => (
+                                <div className="order-line" key={idx}>
+                                  <span>
+                                    {item.qty} × {item.name}
+                                    <small>Size {item.size} · {item.color}</small>
+                                  </span>
+                                  <strong>NPR {(Number(item.price) * item.qty).toLocaleString()}</strong>
+                                </div>
+                              ))}
+                              <div className="order-total-line">
+                                <span>Total (incl. NPR {order.customer.deliveryFee} delivery)</span>
+                                <strong>NPR {Number(order.total).toLocaleString()}</strong>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="order-card-bottom">
+                            <label>
+                              ORDER STATUS
+                              <select
+                                value={order.status}
+                                onChange={e => changeOrderStatus(order.id, e.target.value)}
+                              >
+                                <option value="received">New order — not packed yet</option>
+                                <option value="confirmed">Confirmed — preparing package</option>
+                                <option value="shipped">Shipped — handed to courier</option>
+                                <option value="delivered">Delivered — payment collected</option>
+                                <option value="cancelled">Cancelled — return stock to inventory</option>
+                              </select>
+                            </label>
+                            {order.status === "cancelled" && (
+                              <small className="restock-note">✓ Items from this order were returned to stock.</small>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {adminTab === "add" && (
+                <div className="add-product-panel">
+                  <form
+                    className="admin-form"
+                    onSubmit={addProduct}
+                  >
+
+                    <h2>ADD NEW PRODUCT</h2>
+
+                    <label>PRODUCT NAME</label>
+
+                    <input
+                      required
+                      placeholder="Enter product name"
+                      value={form.name}
+                      onChange={e =>
+                        setForm({
+                          ...form,
+                          name: e.target.value
+                        })
+                      }
+                    />
+
+                    <div className="form-two-col">
+                      <div>
+                        <label>CATEGORY</label>
+                        <select
+                          value={form.category}
+                          onChange={e =>
+                            setForm({
+                              ...form,
+                              category: e.target.value
+                            })
+                          }
+                        >
+                          <option value="T-Shirts">T-Shirts</option>
+                          <option value="Shirts">Shirts</option>
+                          <option value="Hoodies">Hoodies</option>
+                          <option value="Pants">Pants</option>
+                          <option value="Jackets">Jackets</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label>PRODUCT TAG</label>
+                        <select
+                          value={form.tag}
+                          onChange={e => setForm({ ...form, tag: e.target.value })}
+                        >
+                          <option value="NEW ARRIVAL">NEW ARRIVAL</option>
+                          <option value="BESTSELLER">BESTSELLER</option>
+                          <option value="NEW DROP">NEW DROP</option>
+                          <option value="LIMITED">LIMITED</option>
+                          <option value="POPULAR">POPULAR</option>
+                          <option value="EXCLUSIVE">EXCLUSIVE</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="form-two-col">
+                      <div>
+                        <label>PRICE NPR</label>
+                        <input
+                          required
+                          type="number"
+                          min="1"
+                          placeholder="Price"
+                          value={form.price}
+                          onChange={e =>
+                            setForm({
+                              ...form,
+                              price: e.target.value
+                            })
+                          }
+                        />
+                      </div>
+                      <div>
+                        <label>STOCK QUANTITY</label>
+                        <input
+                          required
+                          type="number"
+                          min="0"
+                          step="1"
+                          placeholder="How many pieces?"
+                          value={form.stock}
+                          onChange={e => setForm({ ...form, stock: e.target.value })}
+                        />
+                      </div>
+                    </div>
+
+                    <label>AVAILABLE COLOURS (SEPARATE WITH COMMAS)</label>
+                    <input
+                      placeholder="Washed Black, Vintage Bone"
+                      value={form.colorsText}
+                      onChange={e => setForm({ ...form, colorsText: e.target.value })}
+                    />
+
+                    <div className="form-two-col">
+                      <div>
+                        <label>FABRIC COLOR</label>
+                        <input
+                          type="color"
+                          value={form.color}
+                          onChange={e =>
+                            setForm({
+                              ...form,
+                              color: e.target.value
+                            })
+                          }
+                        />
+                      </div>
+                      <div>
+                        <label>PRINT COLOR</label>
+                        <input
+                          type="color"
+                          value={form.accent}
+                          onChange={e =>
+                            setForm({
+                              ...form,
+                              accent: e.target.value
+                            })
+                          }
+                        />
+                      </div>
+                    </div>
+
+                    <label>DESCRIPTION</label>
+
+                    <textarea
+                      placeholder="Product description"
+                      value={form.description}
+                      onChange={e =>
+                        setForm({
+                          ...form,
+                          description: e.target.value
+                        })
+                      }
+                    />
+
+                    <label>PRODUCT PHOTOS — SELECT IN ROTATION ORDER</label>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      onChange={(e) =>
+                        setPhotoFiles(Array.from(e.target.files || []).slice(0, 8))
+                      }
+                    />
+                    <small>Select up to 8 photos. Multiple angles create a rotating photo view.</small>
+
+                    <button type="submit">
+                      ADD PRODUCT TO STORE +
+                    </button>
+
+                  </form>
+                </div>
+              )}
 
               <button
                 className="logout"
                 onClick={logoutAdmin}
               >
-                LOG OUT
+                LOG OUT OF ADMIN
               </button>
 
             </div>
@@ -1020,6 +1575,17 @@ export default function App() {
             YOUR <em>BAG.</em>
           </h1>
 
+          {orderSuccess && cart.length === 0 && (
+            <div className="order-confirmation" role="status">
+              <p className="eyebrow">ORDER CONFIRMED</p>
+              <h2>Thank you! Your order <em>{orderSuccess.id}</em> is received.</h2>
+              <p>
+                Please keep <strong>NPR {Number(orderSuccess.total).toLocaleString()}</strong> ready for Cash on Delivery.
+                Our team will contact you on your phone number to confirm delivery.
+              </p>
+            </div>
+          )}
+
           {cart.length === 0 ? (
 
             <p>
@@ -1033,30 +1599,66 @@ export default function App() {
 
             <>
 
-              {cart.map((item, index) => (
+              <div className="cart-list">
+                {cart.map((item, index) => {
+                  const liveProduct = products.find(p => p.id === item.productId);
+                  const available = liveProduct ? stockOf(liveProduct) : 99;
 
-                <div
-                  className="cart-item"
-                  key={`${item.id}-${index}`}
-                >
+                  return (
+                    <div
+                      className="cart-item"
+                      key={item.key || `${item.productId}-${index}`}
+                    >
+                      <div className="cart-item-info">
+                        {item.image ? (
+                          <img src={item.image} alt={item.name} />
+                        ) : (
+                          <div className="cart-swatch" style={{ background: liveProduct?.color || "#242323" }} />
+                        )}
+                        <div>
+                          <strong>{item.name}</strong>
+                          <small>NPR {Number(item.price).toLocaleString()} each · {item.color}</small>
+                          <small className="cart-stock-note">{available} available in stock</small>
+                        </div>
+                      </div>
 
-                  <strong>{item.name}</strong>
+                      <div className="cart-item-controls">
+                        <label>
+                          Size
+                          <select value={item.size} onChange={e => changeCartSize(index, e.target.value)}>
+                            {SIZES.map(s => <option key={s} value={s}>{s}</option>)}
+                          </select>
+                        </label>
 
-                  <span>
-                    NPR {Number(item.price).toLocaleString()}
-                  </span>
+                        <div className="cart-qty">
+                          <button type="button" onClick={() => changeCartQty(index, -1)} aria-label="Decrease quantity">−</button>
+                          <span>{item.qty}</span>
+                          <button
+                            type="button"
+                            onClick={() => changeCartQty(index, 1)}
+                            disabled={item.qty >= available}
+                            aria-label="Increase quantity"
+                          >
+                            +
+                          </button>
+                        </div>
 
-                  <button
-                    onClick={() =>
-                      setCart(cart.filter((_, i) => i !== index))
-                    }
-                  >
-                    REMOVE
-                  </button>
+                        <strong className="cart-line-total">
+                          NPR {(Number(item.price) * item.qty).toLocaleString()}
+                        </strong>
 
-                </div>
-
-              ))}
+                        <button
+                          type="button"
+                          className="cart-remove"
+                          onClick={() => setCart(cart.filter((_, i) => i !== index))}
+                        >
+                          REMOVE
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
 
               <form className="checkout-layout" onSubmit={placeOrder}>
                 <div className="delivery-form">
@@ -1069,7 +1671,7 @@ export default function App() {
                     </label>
                     <label>
                       Phone number *
-                      <input autoComplete="tel" type="tel" inputMode="tel" pattern="[0-9+ -]{7,15}" required value={delivery.phone} onChange={(event) => setDelivery({ ...delivery, phone: event.target.value })} />
+                      <input autoComplete="tel" type="tel" inputMode="tel" pattern="[0-9+\- ]{7,15}" required value={delivery.phone} onChange={(event) => setDelivery({ ...delivery, phone: event.target.value })} />
                     </label>
                     <label className="field-full">
                       Email address *

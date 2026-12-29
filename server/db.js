@@ -163,14 +163,25 @@ export function getProduct(id) {
   return row ? mapProduct(row) : null;
 }
 
+function parseStock(value, fallback = 0) {
+  if (value === undefined || value === null || value === '') return fallback;
+  const num = Number(value);
+  if (!Number.isInteger(num) || num < 0 || num > 1000000) {
+    throw apiError(400, 'Stock must be a non-negative whole number.');
+  }
+  return num;
+}
+
 export function createProduct(data) {
   const name = String(data.name || '').trim();
   const category = String(data.category || 'HOODIES').trim();
   const price = Number(data.price);
   if (!name) throw apiError(400, 'Product name is required.');
   if (!Number.isFinite(price) || price <= 0) throw apiError(400, 'Product price must be greater than zero.');
+  const stock = parseStock(data.stock, 0);
 
-  const colors = Array.isArray(data.colors) && data.colors.length ? data.colors : ['Washed Black'];
+  const rawColors = Array.isArray(data.colors) ? data.colors.map(c => String(c).trim()).filter(Boolean).slice(0, 12) : [];
+  const colors = rawColors.length ? rawColors : ['Washed Black'];
   const color = /^#[0-9a-fA-F]{6}$/.test(data.color || '') ? data.color : '#242323';
   const accent = /^#[0-9a-fA-F]{6}$/.test(data.accent || '') ? data.accent : '#c5a36a';
   const images = Array.isArray(data.images) ? data.images.filter(i => typeof i === 'string') : [];
@@ -184,7 +195,7 @@ export function createProduct(data) {
     Math.round(price),
     Math.round(Number(data.oldPrice) || price),
     JSON.stringify(colors),
-    Math.max(0, Math.round(Number(data.stock) || 0)),
+    stock,
     String(data.tag || 'NEW ARRIVAL'),
     String(data.type || 'custom'),
     String(data.description || ''),
@@ -201,16 +212,23 @@ export function updateProduct(id, data) {
   if (!existing) throw apiError(404, 'Product not found.');
   const price = data.price !== undefined ? Number(data.price) : existing.price;
   if (!Number.isFinite(price) || price <= 0) throw apiError(400, 'Product price must be greater than zero.');
+  const stock = data.stock !== undefined ? parseStock(data.stock, existing.stock) : existing.stock;
+  const cleanColors = Array.isArray(data.colors)
+    ? data.colors.map(c => String(c).trim()).filter(Boolean).slice(0, 12)
+    : [];
+  const colors = cleanColors.length ? cleanColors : existing.colors;
 
   db.prepare(`
     UPDATE products
-    SET name = ?, category = ?, price = ?, old_price = ?, tag = ?, description = ?, color = ?, accent = ?, images = ?
+    SET name = ?, category = ?, price = ?, old_price = ?, stock = ?, colors = ?, tag = ?, description = ?, color = ?, accent = ?, images = ?
     WHERE id = ?
   `).run(
     data.name !== undefined ? String(data.name).trim() || existing.name : existing.name,
     data.category !== undefined ? String(data.category).trim() || existing.category : existing.category,
     Math.round(price),
     Math.round(Number(data.oldPrice) || existing.oldPrice || price),
+    stock,
+    JSON.stringify(colors),
     data.tag !== undefined ? String(data.tag) : existing.tag,
     data.description !== undefined ? String(data.description) : existing.description,
     /^#[0-9a-fA-F]{6}$/.test(data.color || '') ? data.color : existing.color,
@@ -344,9 +362,12 @@ export function replaceCart(userId, items) {
     db.prepare('DELETE FROM cart_items WHERE user_id = ?').run(userId);
     const insert = db.prepare(`
       INSERT INTO cart_items (user_id, product_id, size, color, qty) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (user_id, product_id, size, color) DO UPDATE SET qty = MIN(qty + excluded.qty, ?)
     `);
     for (const { product, size, color, qty } of validated) {
-      insert.run(userId, product.id, size, color, Math.min(qty, product.stock || qty));
+      if (product.stock > 0) {
+        insert.run(userId, product.id, size, color, Math.min(qty, product.stock), product.stock);
+      }
     }
     db.exec('COMMIT');
   } catch (err) {
@@ -382,12 +403,12 @@ export function mergeAccountState(userId, { cart = [], wishlist = [] } = {}) {
   try {
     const upsertCart = db.prepare(`
       INSERT INTO cart_items (user_id, product_id, size, color, qty) VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT (user_id, product_id, size, color) DO UPDATE SET qty = qty + excluded.qty
+      ON CONFLICT (user_id, product_id, size, color) DO UPDATE SET qty = MIN(qty + excluded.qty, ?)
     `);
     for (const item of Array.isArray(cart) ? cart : []) {
       const { product, size, color, qty } = validateCartItem(item);
       if (product.stock > 0) {
-        upsertCart.run(userId, product.id, size, color, Math.min(qty, product.stock));
+        upsertCart.run(userId, product.id, size, color, Math.min(qty, product.stock), product.stock);
       }
     }
     const insertWish = db.prepare('INSERT OR IGNORE INTO wishlist_items (user_id, product_id) VALUES (?, ?)');
@@ -405,8 +426,9 @@ export function mergeAccountState(userId, { cart = [], wishlist = [] } = {}) {
   return getAccountState(userId);
 }
 
-export function listOrders(userId) {
-  const rows = db.prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC, rowid DESC').all(userId);
+export const ORDER_STATUSES = ['received', 'confirmed', 'shipped', 'delivered', 'cancelled'];
+
+function mapOrderRows(rows) {
   const items = db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id');
   return rows.map((row) => ({
     id: row.id,
@@ -434,6 +456,62 @@ export function listOrders(userId) {
   }));
 }
 
+export function listOrders(userId) {
+  return mapOrderRows(db.prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC, rowid DESC').all(userId));
+}
+
+export function listAllOrders(limit = 300) {
+  return mapOrderRows(db.prepare('SELECT * FROM orders ORDER BY created_at DESC, rowid DESC LIMIT ?').all(limit));
+}
+
+export function getOrderById(orderId) {
+  return mapOrderRows(db.prepare('SELECT * FROM orders WHERE id = ?').all(orderId))[0] || null;
+}
+
+export function updateOrderStatus(orderId, status) {
+  if (!ORDER_STATUSES.includes(status)) throw apiError(400, 'Invalid order status.');
+  const row = db.prepare('SELECT id, status FROM orders WHERE id = ?').get(orderId);
+  if (!row) throw apiError(404, 'Order not found.');
+
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const wasCancelled = row.status === 'cancelled';
+    const willBeCancelled = status === 'cancelled';
+
+    if (wasCancelled !== willBeCancelled) {
+      const needed = new Map();
+      for (const line of db.prepare('SELECT product_id, qty FROM order_items WHERE order_id = ?').all(orderId)) {
+        if (line.product_id == null) continue;
+        needed.set(line.product_id, (needed.get(line.product_id) || 0) + line.qty);
+      }
+
+      if (willBeCancelled) {
+        const restore = db.prepare('UPDATE products SET stock = stock + ? WHERE id = ?');
+        for (const [productId, qty] of needed) restore.run(qty, productId);
+      } else {
+        const checkStock = db.prepare('SELECT stock, name FROM products WHERE id = ?');
+        for (const [productId, qty] of needed) {
+          const p = checkStock.get(productId);
+          if (!p) throw apiError(409, 'A product from this order no longer exists in the catalogue.');
+          if (p.stock < qty) {
+            throw apiError(409, `Not enough stock to reactivate this order: only ${p.stock} left of "${p.name}".`);
+          }
+        }
+        const take = db.prepare('UPDATE products SET stock = stock - ? WHERE id = ?');
+        for (const [productId, qty] of needed) take.run(qty, productId);
+      }
+    }
+
+    db.prepare('UPDATE orders SET status = ? WHERE id = ?').run(status, orderId);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+
+  return getOrderById(orderId);
+}
+
 export function createOrder({ user, customer, items }) {
   if (!Array.isArray(items) || items.length === 0) throw apiError(400, 'Your bag is empty.');
   const fields = ['name', 'phone', 'email', 'city', 'address', 'payment', 'deliveryMethod'];
@@ -453,28 +531,6 @@ export function createOrder({ user, customer, items }) {
     throw apiError(400, 'Invalid delivery method.');
   }
 
-  // Merge duplicate product+size+color lines and validate against the database.
-  const merged = new Map();
-  for (const item of items) {
-    const { product, size, color, qty } = validateCartItem(item);
-    const key = `${product.id}-${size}-${color}`;
-    const existing = merged.get(key);
-    const nextQty = (existing?.qty || 0) + qty;
-    if (nextQty > product.stock) {
-      throw apiError(409, `Only ${product.stock} units of "${product.name}" left in stock.`);
-    }
-    merged.set(key, { product, size, color, qty: nextQty });
-  }
-
-  const lines = [...merged.values()];
-  const subtotal = lines.reduce((sum, line) => sum + line.product.price * line.qty, 0);
-  const deliveryFee = customer.deliveryMethod === 'express' ? 300 : (subtotal >= 5000 ? 0 : 150);
-  const total = subtotal + deliveryFee;
-  const stockByProduct = new Map();
-  for (const line of lines) {
-    stockByProduct.set(line.product.id, (stockByProduct.get(line.product.id) || 0) + line.qty);
-  }
-
   const order = {
     id: `HIM-${Date.now().toString().slice(-6)}${crypto.randomInt(10, 99)}`,
     customer: {
@@ -485,22 +541,51 @@ export function createOrder({ user, customer, items }) {
       address: customer.address.trim(),
       payment: customer.payment,
       deliveryMethod: customer.deliveryMethod,
-      deliveryFee
+      deliveryFee: 0
     },
-    items: lines.map((line) => ({
+    items: [],
+    total: 0,
+    status: 'received'
+  };
+
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    // Merge duplicate product+size+color lines and validate against live stock inside the write transaction.
+    const merged = new Map();
+    for (const item of items) {
+      const { product, size, color, qty } = validateCartItem(item);
+      if (product.stock <= 0) {
+        throw apiError(409, `"${product.name}" is sold out.`);
+      }
+      const key = `${product.id}-${size}-${color}`;
+      const existing = merged.get(key);
+      const nextQty = (existing?.qty || 0) + qty;
+      if (nextQty > product.stock) {
+        throw apiError(409, `Only ${product.stock} units of "${product.name}" left in stock.`);
+      }
+      merged.set(key, { product, size, color, qty: nextQty });
+    }
+
+    const lines = [...merged.values()];
+    const subtotal = lines.reduce((sum, line) => sum + line.product.price * line.qty, 0);
+    const deliveryFee = customer.deliveryMethod === 'express' ? 300 : (subtotal >= 5000 ? 0 : 150);
+    const total = subtotal + deliveryFee;
+    const stockByProduct = new Map();
+    for (const line of lines) {
+      stockByProduct.set(line.product.id, (stockByProduct.get(line.product.id) || 0) + line.qty);
+    }
+
+    order.customer.deliveryFee = deliveryFee;
+    order.total = total;
+    order.items = lines.map((line) => ({
       productId: line.product.id,
       name: line.product.name,
       price: line.product.price,
       qty: line.qty,
       size: line.size,
       color: line.color
-    })),
-    total,
-    status: 'received'
-  };
+    }));
 
-  db.exec('BEGIN IMMEDIATE');
-  try {
     db.prepare(`
       INSERT INTO orders (id, user_id, customer_name, phone, email, city, address, payment_method, delivery_method, delivery_fee, total)
       VALUES (@id, @userId, @name, @phone, @email, @city, @address, @payment, @deliveryMethod, @deliveryFee, @total)
@@ -526,8 +611,13 @@ export function createOrder({ user, customer, items }) {
       insertItem.run(order.id, item.productId, item.name, item.price, item.qty, item.size, item.color);
     }
 
-    const decrement = db.prepare('UPDATE products SET stock = stock - ? WHERE id = ?');
-    for (const [productId, qty] of stockByProduct) decrement.run(qty, productId);
+    const decrement = db.prepare('UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?');
+    for (const [productId, qty] of stockByProduct) {
+      const result = decrement.run(qty, productId, qty);
+      if (result.changes === 0) {
+        throw apiError(409, 'Stock changed before checkout completed. Please review your bag and try again.');
+      }
+    }
 
     if (user) db.prepare('DELETE FROM cart_items WHERE user_id = ?').run(user.id);
 

@@ -17,8 +17,10 @@ import {
   getUserBySession,
   hashPassword,
   initDb,
+  listAllOrders,
   listOrders,
   listProducts,
+  updateOrderStatus,
   updateProduct,
   mergeAccountState,
   replaceCart,
@@ -348,6 +350,18 @@ const server = http.createServer(async (req, res) => {
       if (!user) throw apiError(401, 'Sign in to save your wishlist.');
       const wishlist = replaceWishlist(user.id, body.items);
       return sendJson(res, 200, { wishlist }, corsHeaders);
+    }
+
+    if (pathname === '/api/admin/orders' && req.method === 'GET') {
+      if (!isAdminRequest(req)) throw apiError(401, 'Admin sign-in required.');
+      return sendJson(res, 200, { orders: listAllOrders() }, corsHeaders);
+    }
+
+    const adminOrderMatch = pathname.match(/^\/api\/admin\/orders\/([^/]+)$/);
+    if (adminOrderMatch && req.method === 'PUT') {
+      if (!isAdminRequest(req)) throw apiError(401, 'Admin sign-in required.');
+      const order = updateOrderStatus(decodeURIComponent(adminOrderMatch[1]), body.status);
+      return sendJson(res, 200, { order }, corsHeaders);
     }
 
     if (pathname === '/api/orders' && req.method === 'GET') {

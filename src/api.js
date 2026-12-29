@@ -27,4 +27,12 @@ export const api = {
   getOrders: () => request('/orders'),
   createOrder: (payload) => request('/orders', body(payload)),
   subscribe: (email) => request('/newsletter', body({ email })),
+  adminLogin: (credentials) => request('/admin/login', body(credentials)),
+  adminLogout: () => request('/admin/logout', body({})),
+  getAdminSession: () => request('/admin/session'),
+  createProduct: (product) => request('/products', body(product)),
+  updateProduct: (id, updates) => request(`/products/${id}`, { method: 'PUT', body: JSON.stringify(updates) }),
+  deleteProduct: (id) => request(`/products/${id}`, { method: 'DELETE' }),
+  getAdminOrders: () => request('/admin/orders'),
+  updateOrderStatus: (id, status) => request(`/admin/orders/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ status }) }),
 };
