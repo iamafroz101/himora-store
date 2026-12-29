@@ -28,6 +28,16 @@ import {
   subscribe,
   verifyPassword
 } from './db.js';
+import { isEmailConfigured, notifyAdminOrder, sendCustomerReceipt } from './email.js';
+import {
+  assertEsewaConfigured,
+  buildEsewaPaymentForOrder,
+  esewaConfig,
+  handleEsewaFailure,
+  handleEsewaSuccess,
+  siteBaseUrl,
+  verifyOrderWithEsewa
+} from './esewa.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const distDir = path.join(root, 'dist');
@@ -80,6 +90,11 @@ function sendJson(res, status, data, headers = {}) {
     ...headers
   });
   res.end(body);
+}
+
+function sendRedirect(res, location) {
+  res.writeHead(302, { Location: location, 'Cache-Control': 'no-store' });
+  res.end();
 }
 
 function getCookies(req) {
@@ -219,8 +234,25 @@ const server = http.createServer(async (req, res) => {
         database: path.basename(DB_PATH),
         products: db.prepare('SELECT COUNT(*) AS n FROM products').get().n,
         users: db.prepare('SELECT COUNT(*) AS n FROM users').get().n,
-        orders: db.prepare('SELECT COUNT(*) AS n FROM orders').get().n
+        orders: db.prepare('SELECT COUNT(*) AS n FROM orders').get().n,
+        emailNotifications: isEmailConfigured(),
+        esewaMode: esewaConfig().env
       }, corsHeaders);
+    }
+
+    const esewaCallbackMatch = pathname.match(/^\/api\/payments\/esewa\/(success|failure)\/([^/]+)$/);
+    if (esewaCallbackMatch && req.method === 'GET') {
+      const kind = esewaCallbackMatch[1];
+      const orderId = decodeURIComponent(esewaCallbackMatch[2]);
+      const result = kind === 'success'
+        ? await handleEsewaSuccess({ orderId, dataParam: url.searchParams.get('data') || '' })
+        : await handleEsewaFailure({ orderId });
+
+      let target = `${siteBaseUrl()}/?esewa=${encodeURIComponent(result.outcome)}&order=${encodeURIComponent(result.orderId || orderId)}`;
+      if (result.outcome === 'success' && result.total != null) {
+        target += `&total=${encodeURIComponent(result.total)}`;
+      }
+      return sendRedirect(res, target);
     }
 
     if (pathname === '/api/admin/login' && req.method === 'POST') {
@@ -369,8 +401,23 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { orders: listOrders(user.id) }, corsHeaders);
     }
 
+    const adminVerifyEsewaMatch = pathname.match(/^\/api\/admin\/orders\/([^/]+)\/verify-esewa$/);
+    if (adminVerifyEsewaMatch && (req.method === 'POST' || req.method === 'PUT')) {
+      if (!isAdminRequest(req)) throw apiError(401, 'Admin sign-in required.');
+      const result = await verifyOrderWithEsewa(decodeURIComponent(adminVerifyEsewaMatch[1]));
+      return sendJson(res, 200, result, corsHeaders);
+    }
+
     if (pathname === '/api/orders' && req.method === 'POST') {
+      const isEsewa = body.customer?.payment === 'eSewa';
+      if (isEsewa) assertEsewaConfigured();
       const order = createOrder({ user, customer: body.customer, items: body.items });
+
+      if (isEsewa) {
+        return sendJson(res, 201, { order, esewa: buildEsewaPaymentForOrder(order.id) }, corsHeaders);
+      }
+
+      await Promise.allSettled([notifyAdminOrder(order), sendCustomerReceipt(order)]);
       return sendJson(res, 201, { order }, corsHeaders);
     }
 

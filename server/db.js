@@ -78,6 +78,10 @@ export function initDb() {
       delivery_fee INTEGER NOT NULL DEFAULT 0,
       total INTEGER NOT NULL,
       status TEXT NOT NULL DEFAULT 'received',
+      payment_status TEXT NOT NULL DEFAULT 'cod',
+      payment_uuid TEXT,
+      payment_ref TEXT,
+      payment_note TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
     CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id);
@@ -115,7 +119,11 @@ export function initDb() {
   const orderColumns = new Set(db.prepare('PRAGMA table_info(orders)').all().map(c => c.name));
   for (const [column, definition] of Object.entries({
     delivery_method: "TEXT NOT NULL DEFAULT 'standard'",
-    delivery_fee: 'INTEGER NOT NULL DEFAULT 0'
+    delivery_fee: 'INTEGER NOT NULL DEFAULT 0',
+    payment_status: "TEXT NOT NULL DEFAULT 'cod'",
+    payment_uuid: 'TEXT',
+    payment_ref: 'TEXT',
+    payment_note: 'TEXT'
   })) {
     if (!orderColumns.has(column)) {
       db.exec(`ALTER TABLE orders ADD COLUMN ${column} ${definition}`);
@@ -452,6 +460,10 @@ function mapOrderRows(rows) {
     })),
     total: row.total,
     status: row.status,
+    paymentStatus: row.payment_status || 'cod',
+    paymentRef: row.payment_ref || null,
+    paymentUuid: row.payment_uuid || null,
+    paymentNote: row.payment_note || null,
     date: row.created_at
   }));
 }
@@ -502,7 +514,11 @@ export function updateOrderStatus(orderId, status) {
       }
     }
 
-    db.prepare('UPDATE orders SET status = ? WHERE id = ?').run(status, orderId);
+    db.prepare(`
+      UPDATE orders SET status = ?,
+        payment_status = CASE WHEN ? = 'cancelled' AND payment_status = 'unpaid' THEN 'cancelled' ELSE payment_status END
+      WHERE id = ?
+    `).run(status, status, orderId);
     db.exec('COMMIT');
   } catch (err) {
     db.exec('ROLLBACK');
@@ -524,13 +540,14 @@ export function createOrder({ user, customer, items }) {
   if (customer.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email.trim())) {
     throw apiError(400, 'Invalid email address.');
   }
-  if (!['Cash on Delivery', 'eSewa (not yet connected)', 'Khalti (not yet connected)'].includes(customer.payment)) {
+  if (!['Cash on Delivery', 'eSewa'].includes(customer.payment)) {
     throw apiError(400, 'Invalid payment method.');
   }
   if (!['standard', 'express'].includes(customer.deliveryMethod)) {
     throw apiError(400, 'Invalid delivery method.');
   }
 
+  const isEsewa = customer.payment === 'eSewa';
   const order = {
     id: `HIM-${Date.now().toString().slice(-6)}${crypto.randomInt(10, 99)}`,
     customer: {
@@ -545,7 +562,8 @@ export function createOrder({ user, customer, items }) {
     },
     items: [],
     total: 0,
-    status: 'received'
+    status: 'received',
+    paymentStatus: isEsewa ? 'unpaid' : 'cod'
   };
 
   db.exec('BEGIN IMMEDIATE');
@@ -587,8 +605,8 @@ export function createOrder({ user, customer, items }) {
     }));
 
     db.prepare(`
-      INSERT INTO orders (id, user_id, customer_name, phone, email, city, address, payment_method, delivery_method, delivery_fee, total)
-      VALUES (@id, @userId, @name, @phone, @email, @city, @address, @payment, @deliveryMethod, @deliveryFee, @total)
+      INSERT INTO orders (id, user_id, customer_name, phone, email, city, address, payment_method, delivery_method, delivery_fee, total, payment_status)
+      VALUES (@id, @userId, @name, @phone, @email, @city, @address, @payment, @deliveryMethod, @deliveryFee, @total, @paymentStatus)
     `).run({
       id: order.id,
       userId: user?.id || null,
@@ -600,7 +618,8 @@ export function createOrder({ user, customer, items }) {
       payment: order.customer.payment,
       deliveryMethod: order.customer.deliveryMethod,
       deliveryFee: order.customer.deliveryFee,
-      total
+      total,
+      paymentStatus: order.paymentStatus
     });
 
     const insertItem = db.prepare(`
@@ -627,8 +646,93 @@ export function createOrder({ user, customer, items }) {
     throw err;
   }
 
-  order.date = db.prepare('SELECT created_at FROM orders WHERE id = ?').get(order.id).created_at;
-  return order;
+  return getOrderById(order.id);
+}
+
+function stockLinesForOrder(orderId) {
+  const needed = new Map();
+  for (const line of db.prepare('SELECT product_id, qty FROM order_items WHERE order_id = ?').all(orderId)) {
+    if (line.product_id == null) continue;
+    needed.set(line.product_id, (needed.get(line.product_id) || 0) + line.qty);
+  }
+  return needed;
+}
+
+export function setOrderPaymentUuid(orderId, paymentUuid) {
+  const result = db.prepare(`
+    UPDATE orders SET payment_uuid = ?,
+      payment_status = CASE WHEN payment_status = 'paid' THEN payment_status ELSE 'unpaid' END
+    WHERE id = ?
+  `).run(paymentUuid, orderId);
+  if (result.changes === 0) throw apiError(404, 'Order not found.');
+}
+
+export function markOrderPaid(orderId, { refId = null, note = null } = {}) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const row = db.prepare('SELECT status, payment_status FROM orders WHERE id = ?').get(orderId);
+    if (!row) throw apiError(404, 'Order not found.');
+
+    if (row.payment_status !== 'paid') {
+      let nextStatus = row.status;
+      let nextNote = note;
+
+      // If an order was cancelled while awaiting payment and money arrives later, try to re-deduct stock safely.
+      if (row.status === 'cancelled') {
+        const needed = stockLinesForOrder(orderId);
+        let canDeduct = true;
+        for (const [productId, qty] of needed) {
+          const p = db.prepare('SELECT stock FROM products WHERE id = ?').get(productId);
+          if (!p || p.stock < qty) { canDeduct = false; break; }
+        }
+        if (canDeduct) {
+          for (const [productId, qty] of needed) {
+            db.prepare('UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?').run(qty, productId, qty);
+          }
+          nextStatus = 'received';
+          nextNote = `${note ? `${note} — ` : ''}Reactivated from cancelled and stock deducted`;
+        } else {
+          nextNote = 'PAID AFTER CANCELLATION — stock already sold elsewhere, contact customer for replacement/refund';
+        }
+      }
+
+      db.prepare('UPDATE orders SET payment_status = ?, payment_ref = ?, payment_note = ?, status = ? WHERE id = ?')
+        .run('paid', refId, nextNote, nextStatus, orderId);
+    }
+
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  return getOrderById(orderId);
+}
+
+export function markOrderPaymentFailed(orderId, note = 'eSewa payment not completed') {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const row = db.prepare('SELECT status, payment_status FROM orders WHERE id = ?').get(orderId);
+    if (!row) throw apiError(404, 'Order not found.');
+
+    // Never downgrade an order that is already paid.
+    if (row.payment_status !== 'paid') {
+      if (row.status !== 'cancelled') {
+        const needed = stockLinesForOrder(orderId);
+        const restore = db.prepare('UPDATE products SET stock = stock + ? WHERE id = ?');
+        for (const [productId, qty] of needed) restore.run(qty, productId);
+      }
+      db.prepare(`
+        UPDATE orders SET payment_status = 'failed', payment_note = ?, status = 'cancelled'
+        WHERE id = ? AND payment_status != 'paid'
+      `).run(note, orderId);
+    }
+
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  return getOrderById(orderId);
 }
 
 export function subscribe(email) {

@@ -391,17 +391,34 @@ export default function App() {
 
   const [selected, setSelected] = useState(initialProducts[0]);
 
-  const [cart, setCart] = useState([]);
+  const [cart, setCart] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem("himora-cart");
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
 
-  const [delivery, setDelivery] = useState({
-    name: "",
-    phone: "",
-    email: "",
-    city: "",
-    address: "",
-    landmark: "",
-    instructions: "",
-    method: "standard"
+  const [delivery, setDelivery] = useState(() => {
+    const defaults = {
+      name: "",
+      phone: "",
+      email: "",
+      city: "",
+      address: "",
+      landmark: "",
+      instructions: "",
+      method: "standard",
+      payment: "Cash on Delivery"
+    };
+    try {
+      const saved = sessionStorage.getItem("himora-delivery");
+      return saved ? { ...defaults, ...JSON.parse(saved) } : defaults;
+    } catch {
+      return defaults;
+    }
   });
 
   const [placingOrder, setPlacingOrder] = useState(false);
@@ -454,7 +471,52 @@ export default function App() {
 
   const [orderSuccess, setOrderSuccess] = useState(null);
 
+  const [orderError, setOrderError] = useState("");
+
+  const [esewaMode, setEsewaMode] = useState("sandbox");
+
+  const [verifyingOrderId, setVerifyingOrderId] = useState(null);
+
   const [photoFiles, setPhotoFiles] = useState([]);
+
+  useEffect(() => {
+    try { sessionStorage.setItem("himora-cart", JSON.stringify(cart)); } catch {}
+  }, [cart]);
+
+  useEffect(() => {
+    try { sessionStorage.setItem("himora-delivery", JSON.stringify(delivery)); } catch {}
+  }, [delivery]);
+
+  useEffect(() => {
+    api("/health")
+      .then(data => {
+        if (data?.esewaMode) setEsewaMode(data.esewaMode);
+      })
+      .catch(() => {});
+
+    const params = new URLSearchParams(window.location.search);
+    const esewaResult = params.get("esewa");
+    if (!esewaResult) return;
+
+    const orderId = params.get("order") || "";
+    const totalParam = params.get("total");
+    window.history.replaceState({}, "", window.location.pathname);
+    setPage("cart");
+    refreshProducts();
+
+    if (esewaResult === "success") {
+      setCart([]);
+      setDelivery(d => ({ ...d, name: "", phone: "", email: "", city: "", address: "", landmark: "", instructions: "", method: "standard", payment: "Cash on Delivery" }));
+      setOrderError("");
+      setOrderSuccess({ id: orderId, total: totalParam != null ? Number(totalParam) : null, payment: "eSewa" });
+    } else if (esewaResult === "failed") {
+      setOrderSuccess(null);
+      setOrderError(`eSewa payment${orderId ? ` for order ${orderId}` : ""} was not completed. You have not been charged and your bag is still saved below — you can try again right away.`);
+    } else {
+      setOrderSuccess(null);
+      setOrderError(`We could not confirm eSewa payment${orderId ? ` for order ${orderId}` : ""} yet. If money was deducted from your eSewa wallet, please message us with your order ID — please do not pay twice.`);
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -799,7 +861,7 @@ export default function App() {
   const outOfStockProducts = products.filter(p => stockOf(p) <= 0);
   const totalStockUnits = products.reduce((sum, p) => sum + stockOf(p), 0);
   const newOrders = adminOrders.filter(o => o.status === "received");
-  const activeOrders = adminOrders.filter(o => o.status !== "cancelled");
+  const activeOrders = adminOrders.filter(o => o.status !== "cancelled" && o.paymentStatus !== "unpaid" && o.paymentStatus !== "failed");
   const activeRevenue = activeOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
 
   const filteredInventory = products.filter(p => {
@@ -818,6 +880,7 @@ export default function App() {
 
     setPlacingOrder(true);
     setOrderSuccess(null);
+    setOrderError("");
     const fullAddress = [
       delivery.address.trim(),
       delivery.landmark.trim() && `Landmark: ${delivery.landmark.trim()}`,
@@ -834,7 +897,7 @@ export default function App() {
             email: delivery.email,
             city: delivery.city,
             address: fullAddress,
-            payment: "Cash on Delivery",
+            payment: delivery.payment,
             deliveryMethod: delivery.method
           },
           items: cart.map((item) => ({
@@ -846,16 +909,50 @@ export default function App() {
         })
       });
 
+      if (data.esewa && data.esewa.actionUrl && data.esewa.fields) {
+        // Keep cart saved in sessionStorage until payment succeeds, then POST signed form to eSewa.
+        const formEl = document.createElement("form");
+        formEl.method = "POST";
+        formEl.action = data.esewa.actionUrl;
+        formEl.style.display = "none";
+        for (const [key, value] of Object.entries(data.esewa.fields)) {
+          const input = document.createElement("input");
+          input.type = "hidden";
+          input.name = key;
+          input.value = String(value);
+          formEl.appendChild(input);
+        }
+        document.body.appendChild(formEl);
+        formEl.submit();
+        window.setTimeout(() => setPlacingOrder(false), 15000);
+        return;
+      }
+
       setCart([]);
-      setDelivery({ name: "", phone: "", email: "", city: "", address: "", landmark: "", instructions: "", method: "standard" });
+      setDelivery(d => ({ ...d, name: "", phone: "", email: "", city: "", address: "", landmark: "", instructions: "", method: "standard", payment: "Cash on Delivery" }));
       await refreshProducts();
-      setOrderSuccess({ id: data.order.id, total: data.order.total });
+      setOrderSuccess({ id: data.order.id, total: data.order.total, payment: "Cash on Delivery" });
       notify(`Order ${data.order.id} placed successfully!`);
     } catch (err) {
       await refreshProducts();
+      setOrderError(err.message || "Could not place your order. Please try again.");
       notify(err.message || "Could not place your order. Please try again.");
     } finally {
       setPlacingOrder(false);
+    }
+  }
+
+  async function verifyEsewaOrder(orderId) {
+    if (verifyingOrderId) return;
+    setVerifyingOrderId(orderId);
+    try {
+      const result = await api(`/admin/orders/${encodeURIComponent(orderId)}/verify-esewa`, { method: "POST" });
+      notify(result.message || (result.paid ? "Order marked as paid." : "Payment not confirmed yet."));
+      await Promise.all([refreshAdminOrders(true), refreshProducts()]);
+    } catch (err) {
+      notify(err.message || "Could not check eSewa payment right now.");
+    } finally {
+      setVerifyingOrderId(null);
     }
   }
 
@@ -900,7 +997,7 @@ export default function App() {
             ADMIN
           </button>
 
-          <button onClick={() => { setOrderSuccess(null); setPage("cart"); }}>
+          <button onClick={() => { setOrderSuccess(null); setOrderError(""); setPage("cart"); }}>
             BAG ({cartCount})
           </button>
 
@@ -1305,7 +1402,7 @@ export default function App() {
                   <div className="orders-header">
                     <div>
                       <h2>CUSTOMER ORDERS</h2>
-                      <p>Updates automatically every 15 seconds. Cash on Delivery orders.</p>
+                      <p>Updates automatically every 15 seconds. Cash on Delivery and eSewa orders.</p>
                     </div>
                     <button type="button" onClick={() => refreshAdminOrders()} disabled={adminOrdersLoading}>
                       {adminOrdersLoading ? "LOADING…" : "↻ REFRESH ORDERS"}
@@ -1345,6 +1442,22 @@ export default function App() {
                               <p><b>City:</b> {order.customer.city}</p>
                               <p className="order-address"><b>Address:</b> {order.customer.address}</p>
                               <p><b>Delivery:</b> {order.customer.deliveryMethod === "express" ? "Express" : "Standard"} · <b>Payment:</b> {order.customer.payment}</p>
+                              <div className="payment-badges">
+                                {order.customer.payment === "eSewa" ? (
+                                  <>
+                                    <span className={`pay-badge ${order.paymentStatus === "paid" ? "pay-paid" : order.paymentStatus === "unpaid" ? "pay-unpaid" : "pay-failed"}`}>
+                                      {order.paymentStatus === "paid"
+                                        ? "✓ PAID VIA ESEWA"
+                                        : order.paymentStatus === "unpaid"
+                                          ? "ESEWA PAYMENT PENDING"
+                                          : `ESEWA ${String(order.paymentStatus || "failed").toUpperCase()}`}
+                                    </span>
+                                    {order.paymentRef && <small className="pay-ref">Ref: {order.paymentRef}</small>}
+                                  </>
+                                ) : (
+                                  <span className="pay-badge pay-cod">Cash on Delivery</span>
+                                )}
+                              </div>
                             </div>
 
                             <div className="order-items">
@@ -1380,6 +1493,21 @@ export default function App() {
                             </label>
                             {order.status === "cancelled" && (
                               <small className="restock-note">✓ Items from this order were returned to stock.</small>
+                            )}
+                            {order.customer.payment === "eSewa" && (
+                              <div className="esewa-admin-actions">
+                                <button
+                                  type="button"
+                                  className="verify-esewa-btn"
+                                  onClick={() => verifyEsewaOrder(order.id)}
+                                  disabled={verifyingOrderId === order.id}
+                                >
+                                  {verifyingOrderId === order.id ? "CHECKING ESEWA…" : "↻ CHECK ESEWA PAYMENT"}
+                                </button>
+                                {order.paymentStatus === "unpaid" && (
+                                  <small className="unpaid-warning">⚠ Payment not confirmed yet — do not ship before payment is confirmed.</small>
+                                )}
+                              </div>
                             )}
                           </div>
                         </div>
@@ -1575,14 +1703,32 @@ export default function App() {
             YOUR <em>BAG.</em>
           </h1>
 
+          {orderError && (
+            <div className="checkout-error" role="alert">
+              <p><strong>Payment notice:</strong> {orderError}</p>
+              <button type="button" onClick={() => setOrderError("")}>DISMISS</button>
+            </div>
+          )}
+
           {orderSuccess && cart.length === 0 && (
             <div className="order-confirmation" role="status">
-              <p className="eyebrow">ORDER CONFIRMED</p>
-              <h2>Thank you! Your order <em>{orderSuccess.id}</em> is received.</h2>
-              <p>
-                Please keep <strong>NPR {Number(orderSuccess.total).toLocaleString()}</strong> ready for Cash on Delivery.
-                Our team will contact you on your phone number to confirm delivery.
-              </p>
+              <p className="eyebrow">{orderSuccess.payment === "eSewa" ? "PAYMENT SUCCESSFUL · ESEWA" : "ORDER CONFIRMED"}</p>
+              <h2>
+                {orderSuccess.payment === "eSewa"
+                  ? <>Thank you! Payment for <em>{orderSuccess.id}</em> is complete.</>
+                  : <>Thank you! Your order <em>{orderSuccess.id}</em> is received.</>}
+              </h2>
+              {orderSuccess.payment === "eSewa" ? (
+                <p>
+                  {orderSuccess.total != null && <>We received <strong>NPR {Number(orderSuccess.total).toLocaleString()}</strong> via eSewa. </>}
+                  Your order is paid and confirmed — our team will contact you shortly to arrange delivery.
+                </p>
+              ) : (
+                <p>
+                  Please keep <strong>NPR {Number(orderSuccess.total).toLocaleString()}</strong> ready for Cash on Delivery.
+                  Our team will contact you on your phone number to confirm delivery.
+                </p>
+              )}
             </div>
           )}
 
@@ -1713,15 +1859,50 @@ export default function App() {
                 <aside className="order-summary">
                   <p className="eyebrow">ORDER SUMMARY</p>
                   <h2>Payment</h2>
-                  <label className="payment-choice">
-                    <input type="radio" checked readOnly />
-                    <span><strong>Cash on Delivery</strong><small>Pay your courier when your order arrives.</small></span>
-                  </label>
+                  <div className="payment-options">
+                    <label className={delivery.payment === "Cash on Delivery" ? "payment-choice selected" : "payment-choice"}>
+                      <input
+                        type="radio"
+                        name="paymentMethod"
+                        value="Cash on Delivery"
+                        checked={delivery.payment === "Cash on Delivery"}
+                        onChange={() => { setDelivery({ ...delivery, payment: "Cash on Delivery" }); setOrderError(""); }}
+                      />
+                      <span><strong>Cash on Delivery</strong><small>Pay your courier when your order arrives.</small></span>
+                    </label>
+                    <label className={delivery.payment === "eSewa" ? "payment-choice selected esewa-selected" : "payment-choice"}>
+                      <input
+                        type="radio"
+                        name="paymentMethod"
+                        value="eSewa"
+                        checked={delivery.payment === "eSewa"}
+                        onChange={() => { setDelivery({ ...delivery, payment: "eSewa" }); setOrderError(""); }}
+                      />
+                      <span><strong>eSewa</strong><small>Pay online with your eSewa wallet — instant confirmation.</small></span>
+                      <b className="esewa-tag">eSewa{esewaMode === "sandbox" ? " TEST" : ""}</b>
+                    </label>
+                  </div>
+
+                  {delivery.payment === "eSewa" && esewaMode === "sandbox" && (
+                    <div className="esewa-test-box">
+                      <strong>eSewa Sandbox — Test Payment Details</strong>
+                      <p>Use these test login details on eSewa's payment page:</p>
+                      <ul>
+                        <li><b>eSewa ID:</b> 9806800001 <small>(or 9806800002 – 9806800005)</small></li>
+                        <li><b>Password:</b> Nepal@123</li>
+                        <li><b>Token / OTP:</b> 123456</li>
+                      </ul>
+                      <small>No real money is charged. After payment you will be redirected back here automatically.</small>
+                    </div>
+                  )}
+
                   <div className="summary-line"><span>Subtotal</span><strong>NPR {total.toLocaleString()}</strong></div>
                   <div className="summary-line"><span>Delivery</span><strong>{deliveryFee === 0 ? "FREE" : `NPR ${deliveryFee.toLocaleString()}`}</strong></div>
                   <div className="summary-total"><span>Total</span><strong>NPR {(total + deliveryFee).toLocaleString()}</strong></div>
-                  <button className="place-order" type="submit" disabled={placingOrder}>
-                    {placingOrder ? "PLACING ORDER…" : "PLACE ORDER"}
+                  <button className={`place-order ${delivery.payment === "eSewa" ? "esewa-pay-btn" : ""}`} type="submit" disabled={placingOrder}>
+                    {placingOrder
+                      ? (delivery.payment === "eSewa" ? "CONNECTING TO ESEWA…" : "PLACING ORDER…")
+                      : (delivery.payment === "eSewa" ? `PAY WITH ESEWA · NPR ${(total + deliveryFee).toLocaleString()}` : "PLACE ORDER")}
                   </button>
                   <p className="checkout-note">Your contact and address details are required so our courier can deliver your order.</p>
                 </aside>

@@ -14,3 +14,13 @@ services:
         sync: false
       - key: HIMORA_ADMIN_PASSWORD
         sync: false
+      # Resend order alert emails (set securely in Render Dashboard -> Environment).
+      - key: RESEND_API_KEY
+        sync: false
+      - key: HIMORA_NOTIFY_EMAIL
+        sync: false
+      # eSewa defaults to sandbox (EPAYTEST). Switch ESEWA_ENV=live + set live keys to go live.
+      - key: PUBLIC_SITE_URL
+        value: https://himora-store-nepal.vercel.app
+      - key: ESEWA_ENV
+        value: sandbox
