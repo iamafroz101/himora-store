@@ -1043,31 +1043,50 @@ export default function App() {
 
         <>
 
-          <section className="hero">
+          <section className="hero hero-immersive">
             <div className="hero-bg" aria-hidden="true">
               <img
-                src="https://images.unsplash.com/photo-1544735716-392fe2489ffa?auto=format&fit=crop&w=1800&q=80"
+                src="https://images.unsplash.com/photo-1486870591958-9b9d0d1dda99?auto=format&fit=crop&w=1800&q=80"
                 alt=""
                 className="hero-bg-image"
               />
               <div className="hero-bg-overlay" />
+              <div className="hero-bg-brand">HIMORA</div>
+              <div className="hero-nepal-flag" aria-hidden="true">
+                <span className="flag-crimson" />
+                <span className="flag-blue" />
+              </div>
+            </div>
+
+            <div className="hero-visual-bg" aria-hidden="true">
+              <div className="hero-visual-glow" />
+              <div className="circle circle-one" />
+              <div className="circle circle-two" />
+              <div className="hero-visual-model">
+                <ClothingViewer product={selected} large />
+              </div>
+              <div className="hero-visual-label">
+                <span className="hero-visual-tag">FEATURED PIECE · 360° PREVIEW</span>
+                <strong>{selected?.name || "HIMORA OBJECT 001"}</strong>
+                <small>Drag to rotate the piece</small>
+              </div>
             </div>
 
             <div className="hero-content">
 
-              <p className="eyebrow">
-                MADE IN NEPAL · INSPIRED BY EVEREST
+              <p className="eyebrow hero-eyebrow">
+                <span className="eyebrow-flag">NEPAL</span>
+                MADE FOR THE SUMMIT · THE AURA OF HIMALAYAS
               </p>
 
-              <h1>
-                THE AURA
-                <br />
-                <em>OF HIMALAYAS.</em>
+              <h1 className="hero-title">
+                <span className="hero-title-top">THE AURA</span>
+                <span className="hero-title-main">OF <em>HIMALAYAS.</em></span>
               </h1>
 
               <p className="hero-description">
-                Premium streetwear born in the mountains and built for everyday confidence.
-                Shop the collection, choose your size, and order in minutes.
+                Premium streetwear born at the top of the world. Inspired by Everest,
+                built for bold everyday confidence — made for those who rise higher.
               </p>
 
               <div className="hero-actions">
@@ -1122,28 +1141,6 @@ export default function App() {
               </div>
 
             </div>
-
-            <div className="hero-model">
-              <div className="hero-model-card">
-                <div className="model-card-top">
-                  <span>FEATURED PIECE</span>
-                  <span>360° PREVIEW</span>
-                </div>
-
-                <div className="circle circle-one" />
-                <div className="circle circle-two" />
-
-                <ClothingViewer
-                  product={selected}
-                  large
-                />
-
-                <div className="model-label">
-                  {selected?.name || "HIMORA OBJECT 001"}
-                </div>
-              </div>
-            </div>
-
           </section>
 
           {/* COLLECTION */}
