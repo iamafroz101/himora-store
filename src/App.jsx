@@ -1058,21 +1058,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="hero-layout">
-              <div className="hero-visual-bg">
-                <div className="hero-visual-glow" />
-                <div className="circle circle-one" />
-                <div className="circle circle-two" />
-                <div className="hero-visual-model">
-                  <ClothingViewer product={selected} large />
-                </div>
-                <div className="hero-visual-label">
-                  <span className="hero-visual-tag">FEATURED PIECE · 360° PREVIEW</span>
-                  <strong>{selected?.name || "HIMORA OBJECT 001"}</strong>
-                  <small>Drag to rotate the piece</small>
-                </div>
-              </div>
-
+            <div className="hero-layout hero-layout-single">
               <div className="hero-content hero-content-right">
 
               <p className="eyebrow hero-eyebrow">
