@@ -586,7 +586,7 @@ export function createOrder({ user, customer, items }) {
 
     const lines = [...merged.values()];
     const subtotal = lines.reduce((sum, line) => sum + line.product.price * line.qty, 0);
-    const deliveryFee = customer.deliveryMethod === 'express' ? 300 : (subtotal >= 5000 ? 0 : 150);
+    const deliveryFee = customer.deliveryMethod === 'express' ? 220 : (subtotal >= 5000 ? 0 : 120);
     const total = subtotal + deliveryFee;
     const stockByProduct = new Map();
     for (const line of lines) {

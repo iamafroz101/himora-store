@@ -478,6 +478,38 @@ export default function App() {
   const [verifyingOrderId, setVerifyingOrderId] = useState(null);
 
   const [photoFiles, setPhotoFiles] = useState([]);
+  const [weather, setWeather] = useState({ status: "loading" });
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadWeather() {
+      try {
+        const res = await fetch("https://api.open-meteo.com/v1/forecast?latitude=27.9881&longitude=86.9250&current=temperature_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min&timezone=Asia%2FKathmandu");
+        const data = await res.json();
+        if (cancelled) return;
+        const code = data?.current?.weather_code;
+        const labels = {
+          0: "Clear sky", 1: "Mostly clear", 2: "Partly cloudy", 3: "Overcast",
+          45: "Foggy", 48: "Rime fog", 51: "Light drizzle", 53: "Drizzle", 55: "Heavy drizzle",
+          61: "Light rain", 63: "Rain", 65: "Heavy rain", 71: "Light snow", 73: "Snow", 75: "Heavy snow",
+          80: "Rain showers", 81: "Showers", 82: "Heavy showers", 95: "Thunderstorm"
+        };
+        setWeather({
+          status: "ready",
+          temp: Math.round(data?.current?.temperature_2m),
+          wind: Math.round(data?.current?.wind_speed_10m),
+          condition: labels[code] || "Mountain conditions",
+          high: Math.round(data?.daily?.temperature_2m_max?.[0]),
+          low: Math.round(data?.daily?.temperature_2m_min?.[0])
+        });
+      } catch {
+        if (!cancelled) setWeather({ status: "error" });
+      }
+    }
+    loadWeather();
+    const id = window.setInterval(loadWeather, 10 * 60 * 1000);
+    return () => { cancelled = true; window.clearInterval(id); };
+  }, []);
 
   useEffect(() => {
     try { sessionStorage.setItem("himora-cart", JSON.stringify(cart)); } catch {}
@@ -855,7 +887,7 @@ export default function App() {
     0
   );
 
-  const deliveryFee = delivery.method === "express" ? 300 : (total >= 5000 ? 0 : 150);
+  const deliveryFee = delivery.method === "express" ? 220 : (total >= 5000 ? 0 : 120);
 
   const lowStockProducts = products.filter(p => stockOf(p) > 0 && stockOf(p) <= 5);
   const outOfStockProducts = products.filter(p => stockOf(p) <= 0);
@@ -1012,11 +1044,19 @@ export default function App() {
         <>
 
           <section className="hero">
+            <div className="hero-bg" aria-hidden="true">
+              <img
+                src="https://images.unsplash.com/photo-1544735716-392fe2489ffa?auto=format&fit=crop&w=1800&q=80"
+                alt=""
+                className="hero-bg-image"
+              />
+              <div className="hero-bg-overlay" />
+            </div>
 
             <div className="hero-content">
 
               <p className="eyebrow">
-                MADE FOR THE UNMAPPED
+                MADE IN NEPAL · INSPIRED BY EVEREST
               </p>
 
               <h1>
@@ -1026,36 +1066,82 @@ export default function App() {
               </h1>
 
               <p className="hero-description">
-                Born in the mountains.
-                Designed for the streets.
-                HIMORA represents a new generation
-                of luxury streetwear.
+                Premium streetwear born in the mountains and built for everyday confidence.
+                Shop the collection, choose your size, and order in minutes.
               </p>
 
-              <a href="#collection" className="hero-button">
-                EXPLORE COLLECTION ↗
-              </a>
+              <div className="hero-actions">
+                <a href="#collection" className="hero-button primary-cta">
+                  SHOP COLLECTION ↗
+                </a>
+                <a href="#story" className="hero-button secondary-cta">
+                  OUR STORY
+                </a>
+              </div>
 
-              <div className="hero-number">
-                01 — THE SHADOW COLLECTION
+              <div className="hero-trust">
+                <div className="trust-item">
+                  <strong>Cash on Delivery</strong>
+                  <span>Pay when it arrives</span>
+                </div>
+                <div className="trust-item">
+                  <strong>eSewa Available</strong>
+                  <span>Secure online payment</span>
+                </div>
+                <div className="trust-item">
+                  <strong>Nepal Delivery</strong>
+                  <span>Fast & reliable shipping</span>
+                </div>
+              </div>
+
+              <div className="everest-weather" aria-live="polite">
+                <div className="everest-weather-top">
+                  <span className="everest-weather-label">EVEREST BASE CAMP · LIVE WEATHER</span>
+                  <span className="everest-weather-source">Open-Meteo</span>
+                </div>
+                {weather.status === "ready" ? (
+                  <div className="everest-weather-main">
+                    <div className="everest-temp">
+                      <strong>{weather.temp}°C</strong>
+                      <span>{weather.condition}</span>
+                    </div>
+                    <div className="everest-weather-meta">
+                      <span>H {weather.high}°</span>
+                      <span>L {weather.low}°</span>
+                      <span>Wind {weather.wind} km/h</span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="everest-weather-main">
+                    <div className="everest-temp">
+                      <strong>--°C</strong>
+                      <span>{weather.status === "error" ? "Weather unavailable right now" : "Loading mountain weather..."}</span>
+                    </div>
+                  </div>
+                )}
               </div>
 
             </div>
 
             <div className="hero-model">
+              <div className="hero-model-card">
+                <div className="model-card-top">
+                  <span>FEATURED PIECE</span>
+                  <span>360° PREVIEW</span>
+                </div>
 
-              <div className="circle circle-one" />
-              <div className="circle circle-two" />
+                <div className="circle circle-one" />
+                <div className="circle circle-two" />
 
-              <ClothingViewer
-                product={selected}
-                large
-              />
+                <ClothingViewer
+                  product={selected}
+                  large
+                />
 
-              <div className="model-label">
-                HIMORA OBJECT 001
+                <div className="model-label">
+                  {selected?.name || "HIMORA OBJECT 001"}
+                </div>
               </div>
-
             </div>
 
           </section>
@@ -1846,12 +1932,12 @@ export default function App() {
                     <label className={delivery.method === "standard" ? "delivery-option selected" : "delivery-option"}>
                       <input type="radio" name="deliveryMethod" value="standard" checked={delivery.method === "standard"} onChange={() => setDelivery({ ...delivery, method: "standard" })} />
                       <span><strong>Standard delivery</strong><small>Usually arrives in 3–5 business days</small></span>
-                      <b>{total >= 5000 ? "FREE" : "NPR 150"}</b>
+                      <b>{total >= 5000 ? "FREE" : "NPR 120"}</b>
                     </label>
                     <label className={delivery.method === "express" ? "delivery-option selected" : "delivery-option"}>
                       <input type="radio" name="deliveryMethod" value="express" checked={delivery.method === "express"} onChange={() => setDelivery({ ...delivery, method: "express" })} />
                       <span><strong>Express delivery</strong><small>Usually arrives in 1–2 business days</small></span>
-                      <b>NPR 300</b>
+                      <b>NPR 220</b>
                     </label>
                   </fieldset>
                 </div>
