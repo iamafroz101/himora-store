@@ -2756,3 +2756,59 @@ footer button {
     padding: 110px 7% 56px;
   }
 }
+
+/* Classic left-aligned hero title & text over Everest photo */
+.hero.hero-everest-bg {
+  min-height: 740px;
+  padding: 80px 7%;
+  display: block;
+  position: relative;
+}
+.hero-everest-bg .hero-bg-image {
+  object-position: center 40%;
+  filter: saturate(0.75) brightness(0.58) contrast(1.05);
+}
+.hero-everest-bg .hero-bg-overlay {
+  background:
+    linear-gradient(90deg, rgba(11,10,9,0.9) 0%, rgba(11,10,9,0.74) 38%, rgba(11,10,9,0.36) 72%, rgba(11,10,9,0.45) 100%),
+    linear-gradient(180deg, rgba(11,10,9,0.18) 0%, rgba(11,10,9,0.1) 45%, rgba(11,10,9,0.7) 100%);
+}
+.hero-everest-bg .hero-content {
+  position: relative;
+  z-index: 2;
+  max-width: 620px;
+  margin: 0;
+  padding: 0;
+  display: block;
+  min-height: 0;
+  text-align: left;
+}
+.hero-everest-bg .eyebrow {
+  color: #d5b67f;
+  font: 10px 'DM Mono';
+  letter-spacing: 2.8px;
+}
+.hero-everest-bg h1 {
+  font: 600 clamp(46px, 6.2vw, 88px)/0.96 'Playfair Display';
+  margin: 30px 0 28px;
+  letter-spacing: -2.5px;
+  color: #f5efe4;
+  text-shadow: 0 10px 35px rgba(0, 0, 0, 0.35);
+}
+.hero-everest-bg h1 em {
+  color: #d2b275;
+  font-style: italic;
+}
+.hero-everest-bg .hero-description {
+  color: #d8d0c1;
+  max-width: 470px;
+  font-size: 15px;
+  line-height: 1.95;
+  margin-bottom: 34px;
+  text-shadow: none;
+  font-weight: 400;
+}
+.hero-everest-bg .everest-weather { max-width: 560px; }
+@media (max-width: 850px) {
+  .hero.hero-everest-bg { min-height: auto; padding: 60px 7% 48px; }
+}

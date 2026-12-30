@@ -1043,37 +1043,25 @@ export default function App() {
 
         <>
 
-          <section className="hero hero-immersive">
+          <section className="hero hero-everest-bg">
             <div className="hero-bg" aria-hidden="true">
               <img
                 src="/images/hero-summit.jpg"
-                alt="HIMORA mountaineer at the summit of Mount Everest with Nepal flag"
+                alt="HIMORA at the summit of Mount Everest"
                 className="hero-bg-image"
               />
               <div className="hero-bg-overlay" />
-              <div className="hero-bg-brand">HIMORA</div>
-              <div className="hero-nepal-flag" aria-hidden="true">
-                <span className="flag-crimson" />
-                <span className="flag-blue" />
-              </div>
             </div>
 
-            <div className="hero-layout hero-layout-single">
-              <div className="hero-content hero-content-right">
+            <div className="hero-content">
 
-              <p className="eyebrow hero-eyebrow">
-                <span className="eyebrow-flag">NEPAL</span>
-                MADE FOR THE SUMMIT · THE AURA OF HIMALAYAS
-              </p>
+              <p className="eyebrow">MADE IN NEPAL · INSPIRED BY EVEREST</p>
 
-              <h1 className="hero-title">
-                <span className="hero-title-top">THE AURA</span>
-                <span className="hero-title-main">OF <em>HIMALAYAS.</em></span>
-              </h1>
+              <h1>THE AURA<br /><em>OF HIMALAYAS.</em></h1>
 
               <p className="hero-description">
-                Premium streetwear born at the top of the world. Inspired by Everest,
-                built for bold everyday confidence — made for those who rise higher.
+                Born in the mountains. Designed for the streets.
+                HIMORA represents a new generation of luxury streetwear.
               </p>
 
               <div className="hero-actions">
@@ -1127,7 +1115,6 @@ export default function App() {
                 )}
               </div>
 
-            </div>
             </div>
           </section>
 
