@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Space+Grotesk:wght@300;400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Anton&family=DM+Mono:wght@400;500&family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Space+Grotesk:wght@300;400;500;600;700&display=swap');
 
 * {
   margin: 0;
@@ -2966,5 +2966,221 @@ footer button {
     padding: 24px 6% 52px !important;
     order: 2 !important;
     background: #090807 !important;
+  }
+}
+
+/* BOLD & STYLISH: THE AURA OF HIMALAYAS on the right side of the person */
+.hero.hero-everest-bg.hero-title-only {
+  position: relative;
+  display: block !important;
+  min-height: 0;
+  padding: 0 !important;
+  margin: 0;
+  overflow: hidden;
+  background: #090807;
+}
+.hero-title-only .hero-bg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: min(75vw, 86vh) !important;
+  z-index: 0;
+}
+.hero-title-only .hero-bg-image {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  object-position: left center !important;
+  transform: none !important;
+  filter: saturate(0.95) brightness(0.96) contrast(1.08) !important;
+}
+.hero-title-only .hero-bg-overlay {
+  background:
+    linear-gradient(90deg, rgba(9,8,7,0) 0%, rgba(9,8,7,0.03) 33%, rgba(9,8,7,0.58) 45%, rgba(9,8,7,0.92) 53%, rgba(9,8,7,0.97) 100%),
+    linear-gradient(180deg, rgba(9,8,7,0.28) 0%, rgba(9,8,7,0) 20%, rgba(9,8,7,0.1) 65%, rgba(9,8,7,0.9) 100%) !important;
+}
+.hero.hero-title-only .hero-title-right-block {
+  position: relative !important;
+  z-index: 3 !important;
+  width: 46% !important;
+  max-width: none !important;
+  margin: 0 4% 0 50% !important;
+  padding: clamp(56px, 8vh, 100px) 0 clamp(56px, 8vh, 96px) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  text-align: left !important;
+  background: transparent !important;
+  animation: none !important;
+  transform: none !important;
+}
+.hero-mini-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font: 500 11px/1 'DM Mono', monospace;
+  letter-spacing: 4px;
+  color: #f0d48f;
+  text-transform: uppercase;
+  margin-bottom: 20px;
+  text-shadow: 0 2px 14px rgba(0,0,0,0.8);
+}
+.hero-mini-eyebrow span {
+  display: inline-block;
+  width: 34px;
+  height: 2px;
+  background: linear-gradient(90deg, #e8c374, #c9963b);
+}
+.hero-title-only .hero-big-title {
+  margin: 0 0 34px !important;
+  padding: 0;
+  font-family: 'Anton', 'Space Grotesk', sans-serif !important;
+  font-weight: 400 !important;
+  text-transform: uppercase;
+  line-height: 0.96;
+  letter-spacing: 1px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 100%;
+}
+.hero-big-title .hbt-line1 {
+  display: block;
+  font-size: clamp(50px, 8vw, 146px);
+  color: #ffffff;
+  letter-spacing: 2px;
+  line-height: 0.95;
+  text-shadow: 0 12px 40px rgba(0,0,0,0.8), 0 2px 8px rgba(0,0,0,0.6);
+}
+.hero-big-title .hbt-line2 {
+  display: block;
+  white-space: nowrap;
+  font-size: clamp(38px, 6.1vw, 112px);
+  margin-top: 10px;
+  letter-spacing: 1px;
+  line-height: 1;
+}
+.hero-big-title .hbt-of {
+  color: transparent;
+  -webkit-text-stroke: 2px #f5efe4;
+  margin-right: 8px;
+}
+.hero-big-title .hbt-line2 em {
+  font-style: normal;
+  background: linear-gradient(135deg, #fff4d2 0%, #ecc675 42%, #d29c41 80%, #f3d894 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  filter: drop-shadow(0 8px 24px rgba(0,0,0,0.65));
+}
+.hero-title-only .hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 26px;
+}
+.hero-title-only .primary-cta {
+  background: linear-gradient(135deg, #f3d78e, #d4a54c) !important;
+  color: #14110c !important;
+  border: none !important;
+  font-weight: 700 !important;
+  box-shadow: 0 12px 32px rgba(212,165,76,0.28);
+}
+.hero-title-only .secondary-cta {
+  background: rgba(20,18,15,0.55) !important;
+  color: #fff !important;
+  border: 1px solid rgba(255,255,255,0.4) !important;
+  backdrop-filter: blur(8px);
+}
+.hero-title-only .everest-weather {
+  width: 100%;
+  max-width: 450px;
+  background: rgba(16,14,12,0.74);
+  border: 1px solid rgba(232,195,116,0.28);
+  border-radius: 12px;
+  padding: 14px 18px;
+  backdrop-filter: blur(12px);
+}
+
+/* Tablet: title still on RIGHT side of person, all inside right half */
+@media (min-width: 641px) and (max-width: 980px) {
+  .hero-title-only .hero-bg {
+    height: min(75vw, 92vh) !important;
+  }
+  .hero.hero-title-only .hero-title-right-block {
+    width: 48% !important;
+    margin: 0 3% 0 49% !important;
+    padding: 44px 0 56px !important;
+  }
+  .hero-big-title .hbt-line1 { font-size: clamp(40px, 8vw, 76px); letter-spacing: 1px; }
+  .hero-big-title .hbt-line2 { font-size: clamp(30px, 6vw, 58px); margin-top: 8px; }
+  .hero-big-title .hbt-of { -webkit-text-stroke: 1.4px #f5efe4; margin-right: 5px; }
+  .hero-mini-eyebrow { font-size: 10px; letter-spacing: 2.5px; margin-bottom: 16px; }
+  .hero-title-only .hero-actions { gap: 10px; margin-bottom: 20px; }
+  .hero-title-only .hero-actions a { padding: 12px 16px; font-size: 11px; }
+  .hero-title-only .everest-weather { padding: 12px 14px; }
+}
+
+/* Phones: bold title on RIGHT side of person inside photo; buttons & weather below photo */
+@media (max-width: 640px) {
+  .hero-title-only .hero-bg {
+    height: min(75vw, 300px) !important;
+  }
+  .hero.hero-title-only .hero-title-right-block {
+    width: 100% !important;
+    margin: 0 !important;
+    padding: calc(min(75vw, 300px) + 18px) 5% 36px !important;
+    background: #090807 !important;
+  }
+  .hero-title-only .hero-mini-eyebrow {
+    position: absolute !important;
+    top: 22px;
+    left: 48%;
+    margin: 0;
+    font-size: 9px;
+    letter-spacing: 2px;
+    gap: 6px;
+  }
+  .hero-title-only .hero-mini-eyebrow span { width: 16px; }
+  .hero-title-only .hero-big-title {
+    position: absolute !important;
+    top: 48px;
+    left: 48%;
+    width: 49%;
+    margin: 0 !important;
+    padding-right: 10px;
+  }
+  .hero-big-title .hbt-line1 {
+    font-size: clamp(26px, 7.8vw, 32px);
+    letter-spacing: 0.8px;
+    line-height: 1;
+  }
+  .hero-big-title .hbt-line2 {
+    white-space: normal !important;
+    font-size: clamp(21px, 6.5vw, 27px);
+    line-height: 1.05;
+    margin-top: 6px;
+  }
+  .hero-big-title .hbt-of {
+    -webkit-text-stroke: 1px #f5efe4;
+    display: inline-block;
+    margin-right: 3px;
+  }
+  .hero-title-only .hero-actions {
+    margin: 0 0 18px 0;
+    padding-top: 0;
+    border-top: none;
+    gap: 10px;
+  }
+  .hero-title-only .hero-actions a {
+    font-size: 11px;
+    padding: 12px 16px;
+  }
+  .hero-title-only .everest-weather {
+    margin: 0;
+    width: 100%;
+    max-width: none;
   }
 }

@@ -1043,7 +1043,7 @@ export default function App() {
 
         <>
 
-          <section className="hero hero-everest-bg hero-text-right">
+          <section className="hero hero-everest-bg hero-title-only">
             <div className="hero-bg" aria-hidden="true">
               <img
                 src="/images/hero-summit.jpg"
@@ -1053,19 +1053,13 @@ export default function App() {
               <div className="hero-bg-overlay" />
             </div>
 
-            <div className="hero-content hero-text-right-content">
+            <div className="hero-content hero-title-right-block">
+              <p className="hero-mini-eyebrow"><span />MADE IN NEPAL</p>
 
-              <p className="eyebrow">MADE IN NEPAL · INSPIRED BY EVEREST</p>
-
-              <h1 className="hero-title">
-                <span className="hero-title-top">THE AURA</span>
-                <span className="hero-title-main">OF <em>HIMALAYAS.</em></span>
+              <h1 className="hero-big-title">
+                <span className="hbt-line1">THE AURA</span>
+                <span className="hbt-line2"><span className="hbt-of">OF</span> <em>HIMALAYAS.</em></span>
               </h1>
-
-              <p className="hero-description">
-                Premium streetwear born at the top of the world. Inspired by Everest,
-                built for bold everyday confidence — made for those who rise higher.
-              </p>
 
               <div className="hero-actions">
                 <a href="#collection" className="hero-button primary-cta">
@@ -1076,24 +1070,9 @@ export default function App() {
                 </a>
               </div>
 
-              <div className="hero-trust">
-                <div className="trust-item">
-                  <strong>Cash on Delivery</strong>
-                  <span>Pay when it arrives</span>
-                </div>
-                <div className="trust-item">
-                  <strong>eSewa Available</strong>
-                  <span>Secure online payment</span>
-                </div>
-                <div className="trust-item">
-                  <strong>Nepal Delivery</strong>
-                  <span>Fast & reliable shipping</span>
-                </div>
-              </div>
-
               <div className="everest-weather" aria-live="polite">
                 <div className="everest-weather-top">
-                  <span className="everest-weather-label">EVEREST BASE CAMP · LIVE WEATHER</span>
+                  <span className="everest-weather-label">EVEREST BASE CAMP · LIVE</span>
                   <span className="everest-weather-source">Open-Meteo</span>
                 </div>
                 {weather.status === "ready" ? (
@@ -1112,12 +1091,11 @@ export default function App() {
                   <div className="everest-weather-main">
                     <div className="everest-temp">
                       <strong>--°C</strong>
-                      <span>{weather.status === "error" ? "Weather unavailable right now" : "Loading mountain weather..."}</span>
+                      <span>{weather.status === "error" ? "Weather unavailable" : "Loading weather..."}</span>
                     </div>
                   </div>
                 )}
               </div>
-
             </div>
           </section>
 
