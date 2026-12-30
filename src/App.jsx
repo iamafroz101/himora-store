@@ -1043,7 +1043,7 @@ export default function App() {
 
         <>
 
-          <section className="hero hero-everest-bg">
+          <section className="hero hero-everest-bg hero-text-right">
             <div className="hero-bg" aria-hidden="true">
               <img
                 src="/images/hero-summit.jpg"
@@ -1053,15 +1053,18 @@ export default function App() {
               <div className="hero-bg-overlay" />
             </div>
 
-            <div className="hero-content">
+            <div className="hero-content hero-text-right-content">
 
               <p className="eyebrow">MADE IN NEPAL · INSPIRED BY EVEREST</p>
 
-              <h1>THE AURA<br /><em>OF HIMALAYAS.</em></h1>
+              <h1 className="hero-title">
+                <span className="hero-title-top">THE AURA</span>
+                <span className="hero-title-main">OF <em>HIMALAYAS.</em></span>
+              </h1>
 
               <p className="hero-description">
-                Born in the mountains. Designed for the streets.
-                HIMORA represents a new generation of luxury streetwear.
+                Premium streetwear born at the top of the world. Inspired by Everest,
+                built for bold everyday confidence — made for those who rise higher.
               </p>
 
               <div className="hero-actions">
