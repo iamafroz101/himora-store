@@ -3184,3 +3184,29 @@ footer button {
     max-width: none;
   }
 }
+
+/* FIX: keep mobile content block transparent so it never hides the hero photo */
+@media (max-width: 640px) {
+  .hero.hero-title-only {
+    background: #090807 !important;
+  }
+  .hero.hero-everest-bg.hero-title-only .hero-title-right-block,
+  .hero.hero-title-only .hero-title-right-block {
+    background: transparent !important;
+    background-color: transparent !important;
+  }
+  .hero-title-only .hero-bg {
+    z-index: 1 !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+  }
+  .hero-title-only .hero-bg-image {
+    display: block !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+  }
+  .hero-title-only .hero-mini-eyebrow,
+  .hero-title-only .hero-big-title {
+    z-index: 5 !important;
+  }
+}
