@@ -1145,6 +1145,76 @@ export default function App() {
             </div>
           </section>
 
+          {/* TRENDING 360 PREVIEWS */}
+
+          <section className="trending-360" id="trending">
+            <div className="section-heading section-heading-dark">
+              <p className="eyebrow">TRENDING NOW · 360° PREVIEW</p>
+              <h2>
+                WEAR THE <em>SUMMIT.</em>
+              </h2>
+              <p>
+                Explore our most wanted HIMORA pieces in 360°.
+                <br />
+                Drag to rotate, pick your size, and own the look.
+              </p>
+            </div>
+
+            <div className="trending-grid">
+              {[...products]
+                .sort((a, b) => {
+                  const score = (p) => {
+                    const t = String(p.tag || "").toUpperCase();
+                    let s = 0;
+                    if (["BESTSELLER", "TRENDING", "NEW DROP", "LIMITED", "EXCLUSIVE"].includes(t)) s += 10;
+                    if (t === "BESTSELLER") s += 4;
+                    if (t === "NEW DROP" || t === "TRENDING") s += 3;
+                    if (t === "LIMITED" || t === "EXCLUSIVE") s += 2;
+                    if (stockOf(p) > 0) s += 1;
+                    return s;
+                  };
+                  return score(b) - score(a);
+                })
+                .slice(0, 4)
+                .map((product, index) => {
+                  const stockCount = stockOf(product);
+                  const soldOut = stockCount <= 0;
+                  return (
+                    <article className="trending-card" key={`trend-${product.id}`}>
+                      <div className="trending-card-top">
+                        <span className="trending-rank">0{index + 1}</span>
+                        <span className="trending-tag">{product.tag || "TRENDING"}</span>
+                      </div>
+                      <div className="trending-viewer">
+                        <ClothingViewer product={product} />
+                        <div className="trending-rotate-hint">360° · DRAG TO ROTATE</div>
+                      </div>
+                      <div className="trending-meta">
+                        <p className="trending-category">{product.category}</p>
+                        <h3>{product.name}</h3>
+                        <div className="trending-price-row">
+                          <strong>NPR {Number(product.price).toLocaleString()}</strong>
+                          <span className={soldOut ? "trend-stock out" : stockCount <= 5 ? "trend-stock low" : "trend-stock in"}>
+                            {soldOut ? "Sold out" : stockCount <= 5 ? `Only ${stockCount} left` : "In stock"}
+                          </span>
+                        </div>
+                        <button
+                          className="trending-shop-btn"
+                          onClick={() => {
+                            setSelected(product);
+                            const el = document.getElementById(`product-${product.id}`);
+                            if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+                          }}
+                        >
+                          VIEW THIS PIECE ↗
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+            </div>
+          </section>
+
           {/* COLLECTION */}
 
           <section
@@ -1155,7 +1225,7 @@ export default function App() {
             <div className="section-heading">
 
               <p className="eyebrow">
-                THE FIRST CHAPTER
+                FULL COLLECTION
               </p>
 
               <h2>
@@ -1164,9 +1234,9 @@ export default function App() {
               </h2>
 
               <p>
-                Pieces with presence.
+                Every piece built with presence.
                 <br />
-                Made to move differently.
+                Choose your fit and make it yours.
               </p>
 
             </div>
@@ -1182,6 +1252,7 @@ export default function App() {
                 return (
 
                 <article
+                  id={`product-${product.id}`}
                   className={`product-card ${soldOut ? "sold-out" : ""}`}
                   key={product.id}
                 >
