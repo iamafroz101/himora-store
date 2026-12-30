@@ -1046,8 +1046,8 @@ export default function App() {
           <section className="hero hero-immersive">
             <div className="hero-bg" aria-hidden="true">
               <img
-                src="https://images.unsplash.com/photo-1486870591958-9b9d0d1dda99?auto=format&fit=crop&w=1800&q=80"
-                alt=""
+                src="/images/hero-summit.jpg"
+                alt="HIMORA mountaineer at the summit of Mount Everest with Nepal flag"
                 className="hero-bg-image"
               />
               <div className="hero-bg-overlay" />
@@ -1058,21 +1058,22 @@ export default function App() {
               </div>
             </div>
 
-            <div className="hero-visual-bg" aria-hidden="true">
-              <div className="hero-visual-glow" />
-              <div className="circle circle-one" />
-              <div className="circle circle-two" />
-              <div className="hero-visual-model">
-                <ClothingViewer product={selected} large />
+            <div className="hero-layout">
+              <div className="hero-visual-bg">
+                <div className="hero-visual-glow" />
+                <div className="circle circle-one" />
+                <div className="circle circle-two" />
+                <div className="hero-visual-model">
+                  <ClothingViewer product={selected} large />
+                </div>
+                <div className="hero-visual-label">
+                  <span className="hero-visual-tag">FEATURED PIECE · 360° PREVIEW</span>
+                  <strong>{selected?.name || "HIMORA OBJECT 001"}</strong>
+                  <small>Drag to rotate the piece</small>
+                </div>
               </div>
-              <div className="hero-visual-label">
-                <span className="hero-visual-tag">FEATURED PIECE · 360° PREVIEW</span>
-                <strong>{selected?.name || "HIMORA OBJECT 001"}</strong>
-                <small>Drag to rotate the piece</small>
-              </div>
-            </div>
 
-            <div className="hero-content">
+              <div className="hero-content hero-content-right">
 
               <p className="eyebrow hero-eyebrow">
                 <span className="eyebrow-flag">NEPAL</span>
@@ -1140,6 +1141,7 @@ export default function App() {
                 )}
               </div>
 
+            </div>
             </div>
           </section>
 
